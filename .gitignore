@@ -31,3 +31,12 @@ Thumbs.db
 # Python cache
 __pycache__/
 *.pyc
+
+# Build output from the old FM/ layout
+FM/
+
+# Word / Office temporary lock files
+~$*
+
+# TypeScript build cache
+*.tsbuildinfo

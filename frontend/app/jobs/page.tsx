@@ -1,9 +1,8 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Search, X } from "lucide-react";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 
 interface Job {
   id: number;
@@ -82,6 +81,13 @@ export default function JobsListPage() {
     return acc;
   }, {});
 
+  const summaryCards = [
+    { label: "Total jobs", value: jobs.length, tone: "blue" },
+    { label: "Active", value: statusCounts.active || 0, tone: "green" },
+    { label: "Quoted", value: statusCounts.quoted || 0, tone: "purple" },
+    { label: "Pending", value: statusCounts.pending || 0, tone: "amber" },
+  ];
+
   if (loading) return <div className="loading">Loading jobs…</div>;
 
   return (
@@ -92,7 +98,6 @@ export default function JobsListPage() {
         </div>
       )}
 
-      {/* Header */}
       <div className="page-header">
         <div>
           <div className="breadcrumb">FloorManager</div>
@@ -101,9 +106,18 @@ export default function JobsListPage() {
         </div>
         <div className="header-actions">
           <button className="btn-primary" onClick={() => router.push("/new")}>
-            <Plus size={16} /> New job
+            + New Job
           </button>
         </div>
+      </div>
+
+      <div className="summary-grid">
+        {summaryCards.map(card => (
+          <div key={card.label} className={`summary-card ${card.tone}`}>
+            <div className="summary-label">{card.label}</div>
+            <div className="summary-value">{card.value}</div>
+          </div>
+        ))}
       </div>
 
       {/* Status summary pills */}
@@ -133,11 +147,11 @@ export default function JobsListPage() {
         <div className="table-toolbar">
           <span className="table-title">
             {statusFilter === "all" ? "All Jobs" : statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1) + " Jobs"}
-            {search && <span className="search-hint"> · "{search}"</span>}
+            {search && <span className="search-hint"> · “{search}”</span>}
           </span>
           <div className="toolbar-right">
             <div className="search-wrap">
-              <Search className="search-icon" size={15} />
+              <span className="search-icon">🔍</span>
               <input
                 className="search-input"
                 type="text"
@@ -146,7 +160,7 @@ export default function JobsListPage() {
                 onChange={e => setSearch(e.target.value)}
               />
               {search && (
-                <button className="search-clear" onClick={() => setSearch("")} aria-label="Clear search"><X size={14} /></button>
+                <button className="search-clear" onClick={() => setSearch("")}>✕</button>
               )}
             </div>
           </div>
@@ -171,7 +185,7 @@ export default function JobsListPage() {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="empty-row">
-                    {search ? `No jobs match "${search}"` : "No jobs found"}
+                    {search ? `No jobs match “${search}”` : "No jobs found"}
                   </td>
                 </tr>
               ) : (
@@ -229,83 +243,81 @@ export default function JobsListPage() {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=DM+Mono:wght@400;500&display=swap');
         *, *::before, *::after { box-sizing: border-box; }
-        .page { font-family: 'DM Sans', sans-serif; padding: 36px 32px 52px; max-width: 1480px; margin: 0 auto; }
+        .page { font-family: 'DM Sans', sans-serif; padding: 28px 32px 40px; max-width: 1400px; margin: 0 auto; }
         .loading { display:flex;align-items:center;justify-content:center;height:50vh;font-family:'DM Sans',sans-serif;color:#9ca3af; }
 
-        .breadcrumb { font-size:12.5px;color:#9ca3af;margin-bottom:4px; }
-        .page-title { font-size:26px;line-height:1.15;font-weight:700;letter-spacing:-0.3px;color:#111827;margin:0 0 5px; }
-        .job-count { font-size:12.5px;color:#9ca3af; }
+        .breadcrumb { font-size:12.5px;color:#94a3b8;margin-bottom:6px;letter-spacing:0.08em;text-transform:uppercase;font-weight:700; }
+        .page-title { font-size:30px;font-weight:800;color:#0f172a;margin:0 0 2px;letter-spacing:-0.03em; }
+        .job-count { font-size:12.5px;color:#64748b; }
         .page-header { display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:22px;gap:16px; }
-        .header-actions { display:flex;gap:8px;align-items:center;padding-top:4px; }
+        .header-actions { display:flex;gap:8px;align-items:center;padding-top:8px; }
 
-        .btn-primary { display:inline-flex;align-items:center;gap:7px;background:#1a56db;color:#fff;border:none;border-radius:8px;padding:10px 15px;font-size:13px;font-weight:700;cursor:pointer;font-family:'DM Sans',sans-serif;box-shadow:0 5px 12px rgba(26,86,219,0.18);transition:background 0.15s,transform 0.15s,box-shadow 0.15s; }
-        .btn-primary:hover { background:#1648c0; }
-        .btn-primary:hover { transform:translateY(-1px);box-shadow:0 7px 16px rgba(26,86,219,0.24); }
+        .btn-primary { background:linear-gradient(135deg, #2563eb, #1d4ed8);color:#fff;border:none;border-radius:12px;padding:11px 18px;font-size:13.5px;font-weight:700;cursor:pointer;font-family:'DM Sans',sans-serif;box-shadow:0 14px 28px rgba(37,99,235,0.22);transition:transform 0.15s ease, box-shadow 0.15s ease; }
+        .btn-primary:hover { transform:translateY(-1px); box-shadow:0 16px 30px rgba(37,99,235,0.28); }
 
-        .status-bar { display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px; }
-        .status-pill { display:inline-flex;align-items:center;gap:5px;font-family:'DM Sans',sans-serif;font-size:12.5px;font-weight:500;color:#6b7280;background:#f9fafb;border:1.5px solid #e5e7eb;border-radius:20px;padding:5px 12px;cursor:pointer;transition:all 0.15s; }
-        .status-pill:hover { background:#f3f4f6;border-color:#d1d5db; }
-        .status-pill.active { font-weight:600; }
+        .summary-grid { display:grid;grid-template-columns:repeat(4,minmax(120px,1fr));gap:14px;margin-bottom:18px; }
+        .summary-card { background:rgba(255,255,255,0.8);border:1px solid rgba(148,163,184,0.2);border-radius:16px;padding:16px 18px;box-shadow:0 10px 28px rgba(15,23,42,0.04); }
+        .summary-card.blue { background:linear-gradient(135deg, #eff6ff, #f8fbff); }
+        .summary-card.green { background:linear-gradient(135deg, #f0fdf4, #f9fffb); }
+        .summary-card.purple { background:linear-gradient(135deg, #f5f3ff, #faf8ff); }
+        .summary-card.amber { background:linear-gradient(135deg, #fffbeb, #fffdf7); }
+        .summary-label { font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#64748b;font-weight:700; }
+        .summary-value { margin-top:8px;font-size:28px;line-height:1;font-weight:800;color:#0f172a;letter-spacing:-0.05em; }
+
+        .status-bar { display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px; }
+        .status-pill { display:inline-flex;align-items:center;gap:5px;font-family:'DM Sans',sans-serif;font-size:12.5px;font-weight:600;color:#475569;background:#ffffff;border:1px solid rgba(148,163,184,0.35);border-radius:999px;padding:7px 12px;cursor:pointer;transition:all 0.15s ease;box-shadow:0 2px 8px rgba(15,23,42,0.02); }
+        .status-pill:hover { background:#f8fafc;border-color:#cbd5e1; }
+        .status-pill.active { font-weight:700; }
         .pill-dot { width:6px;height:6px;border-radius:50%;flex-shrink:0; }
-        .pill-count { font-family:'DM Mono',monospace;font-size:11px;font-weight:600;background:rgba(0,0,0,0.07);border-radius:10px;padding:1px 6px;margin-left:2px; }
+        .pill-count { font-family:'DM Mono',monospace;font-size:11px;font-weight:700;background:rgba(15,23,42,0.06);border-radius:999px;padding:2px 7px;margin-left:2px; }
 
-        .table-card { background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;box-shadow:0 8px 24px rgba(17,24,39,0.045); }
-        .table-toolbar { display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #eef0f3;gap:12px; }
-        .table-title { font-size:13px;font-weight:700;color:#111827; }
-        .search-hint { font-weight:400;color:#9ca3af; }
+        .table-card { background:rgba(255,255,255,0.8);border:1px solid rgba(148,163,184,0.22);border-radius:18px;overflow:hidden;box-shadow:0 18px 36px rgba(15,23,42,0.05); }
+        .table-toolbar { display:flex;justify-content:space-between;align-items:center;padding:16px 18px;border-bottom:1px solid #eef2f7;gap:12px; }
+        .table-title { font-size:13px;font-weight:700;color:#0f172a; }
+        .search-hint { font-weight:400;color:#94a3b8; }
         .toolbar-right { display:flex;gap:8px;align-items:center; }
         .search-wrap { position:relative;display:flex;align-items:center; }
-        .search-icon { position:absolute;left:10px;color:#9ca3af;pointer-events:none; }
-        .search-input { font-family:'DM Sans',sans-serif;font-size:13px;color:#111827;border:1.5px solid #e5e7eb;border-radius:8px;padding:7px 32px 7px 30px;outline:none;width:240px;transition:border 0.15s; }
-        .search-input:focus { border-color:#1a56db;box-shadow:0 0 0 2px rgba(26,86,219,0.08); }
-        .search-input::placeholder { color:#d1d5db; }
-        .search-clear { position:absolute;right:8px;display:grid;place-items:center;background:none;border:none;color:#9ca3af;cursor:pointer;padding:2px;line-height:1; }
-        .search-clear:hover { color:#374151; }
+        .search-icon { position:absolute;left:10px;font-size:12px;pointer-events:none; }
+        .search-input { font-family:'DM Sans',sans-serif;font-size:13px;color:#111827;border:1.5px solid rgba(148,163,184,0.35);border-radius:10px;padding:8px 32px 8px 30px;outline:none;width:280px;transition:border 0.15s ease, box-shadow 0.15s ease, background 0.15s ease; background:#fff; }
+        .search-input:focus { border-color:#2563eb;box-shadow:0 0 0 4px rgba(37,99,235,0.08); }
+        .search-input::placeholder { color:#c4cbd6; }
+        .search-clear { position:absolute;right:8px;background:none;border:none;color:#94a3b8;cursor:pointer;font-size:11px;padding:0;line-height:1; }
+        .search-clear:hover { color:#334155; }
 
         .table-wrap { overflow-x:auto; }
         .jobs-table { width:100%;border-collapse:collapse;font-size:13px; }
-        .jobs-table th { background:#f9fafb;color:#9ca3af;font-size:10.5px;text-transform:uppercase;letter-spacing:0.6px;font-weight:700;padding:9px 12px;text-align:left;border-bottom:1.5px solid #e5e7eb;white-space:nowrap; }
-        .jobs-table td { padding:10px 12px;border-bottom:1px solid #f5f6f9;vertical-align:middle; }
+        .jobs-table th { background:#f8fafc;color:#64748b;font-size:10.5px;text-transform:uppercase;letter-spacing:0.08em;font-weight:800;padding:10px 12px;text-align:left;border-bottom:1px solid #e2e8f0;white-space:nowrap; }
+        .jobs-table td { padding:12px;border-bottom:1px solid #edf2f7;vertical-align:middle; }
         .jobs-table tr:last-child td { border-bottom:none; }
-        .job-row { cursor:pointer;transition:background 0.1s; }
-        .job-row:hover td { background:#fafbff; }
+        .job-row { cursor:pointer;transition:background 0.14s ease; }
+        .job-row:hover td { background:#f8fbff; }
 
-        .id-cell { font-family:'DM Mono',monospace;font-size:12px;color:#9ca3af;font-weight:500;white-space:nowrap; }
+        .id-cell { font-family:'DM Mono',monospace;font-size:12px;color:#64748b;font-weight:700;white-space:nowrap; }
         .title-cell { min-width:180px; }
-        .job-title { font-weight:600;color:#111827;font-size:13.5px; }
-        .job-lead { font-size:11px;color:#9ca3af;margin-top:2px; }
+        .job-title { font-weight:700;color:#0f172a;font-size:13.5px; }
+        .job-lead { font-size:11px;color:#94a3b8;margin-top:3px; }
         .customer-cell { min-width:150px; }
-        .cust-name { font-weight:500;color:#111827; }
-        .cust-sub { font-size:11.5px;color:#9ca3af;margin-top:1px; }
-        .na { color:#d1d5db; }
+        .cust-name { font-weight:600;color:#0f172a; }
+        .cust-sub { font-size:11.5px;color:#64748b;margin-top:2px; }
+        .na { color:#cbd5e1; }
 
-        .status-badge { display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:20px;font-size:11.5px;font-weight:600;white-space:nowrap; }
+        .status-badge { display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;font-size:11.5px;font-weight:700;white-space:nowrap; }
         .badge-dot { width:5px;height:5px;border-radius:50%;flex-shrink:0; }
 
-        .meta-cell { color:#6b7280;font-size:12.5px;white-space:nowrap; }
-        .price-cell { font-family:'DM Mono',monospace;font-size:13px;font-weight:600;color:#111827;white-space:nowrap; }
+        .meta-cell { color:#475569;font-size:12.5px;white-space:nowrap; }
+        .price-cell { font-family:'DM Mono',monospace;font-size:13px;font-weight:700;color:#0f172a;white-space:nowrap; }
         .mono { font-family:'DM Mono',monospace; }
 
         .actions-cell { white-space:nowrap; }
-        .act-btn { font-family:'DM Sans',sans-serif;font-size:12px;font-weight:500;color:#1a56db;background:#eff6ff;border:1.5px solid #bfdbfe;border-radius:6px;padding:4px 10px;cursor:pointer;transition:all 0.12s;margin-right:4px; }
+        .act-btn { font-family:'DM Sans',sans-serif;font-size:12px;font-weight:600;color:#1d4ed8;background:#eff6ff;border:1px solid rgba(147,197,253,0.8);border-radius:8px;padding:5px 10px;cursor:pointer;transition:all 0.12s ease;margin-right:4px; }
         .act-btn:hover { background:#dbeafe; }
-        .act-btn.sec { color:#7c3aed;background:#f5f3ff;border-color:#ddd6fe; }
+        .act-btn.sec { color:#7c3aed;background:#f5f3ff;border-color:rgba(196,181,253,0.8); }
         .act-btn.sec:hover { background:#ede9fe; }
 
-        .empty-row { text-align:center;padding:48px;color:#9ca3af;font-size:13.5px; }
-        .table-footer-info { padding:10px 18px;border-top:1px solid #f3f4f6;font-size:12px;color:#9ca3af; }
+        .empty-row { text-align:center;padding:48px;color:#64748b;font-size:13.5px; }
+        .table-footer-info { padding:10px 18px;border-top:1px solid #eef2f7;font-size:12px;color:#64748b; }
 
-        @media (max-width: 700px) {
-          .page { padding:24px 16px 40px; }
-          .page-header { align-items:stretch; flex-direction:column; }
-          .header-actions, .btn-primary { width:100%; }
-          .btn-primary { justify-content:center; }
-          .table-toolbar { align-items:stretch; flex-direction:column; }
-          .search-input { width:100%; }
-          .search-wrap { width:100%; }
-        }
-
-        .toast { position:fixed;bottom:24px;right:24px;z-index:9999;padding:10px 18px;border-radius:8px;font-size:13px;font-weight:600;font-family:'DM Sans',sans-serif;color:#fff; }
+        .toast { position:fixed;bottom:24px;right:24px;z-index:9999;padding:10px 18px;border-radius:12px;font-size:13px;font-weight:700;font-family:'DM Sans',sans-serif;color:#fff;box-shadow:0 20px 38px rgba(15,23,42,0.18); }
         .toast-ok { background:#15803d; }
         .toast-err { background:#b91c1c; }
       `}</style>

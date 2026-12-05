@@ -26,9 +26,11 @@ module.exports = {
       script: "node_modules/.bin/next",
       args: "start -p 3000",
       interpreter: "none",
+      // API calls go to /api on this server and are forwarded to the backend
+      // (BACKEND_URL, default http://localhost:5001, is fixed at `next build`).
+      // Backend settings (DATABASE_URL, JWT_SECRET, SMTP_*) live in Backened/.env.
       env: {
         NODE_ENV: "production",
-        NEXT_PUBLIC_API_URL: "http://localhost:5001/api",
       },
       autorestart: true,
       watch: false,

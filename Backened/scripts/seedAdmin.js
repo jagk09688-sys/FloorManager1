@@ -1,36 +1,49 @@
 'use strict';
 
 /**
- * Run once to create the first admin account:
- *   node scripts/seedAdmin.js
+ * Creates the admin account, or resets its password.
  *
- * Change ADMIN_EMAIL / ADMIN_PASSWORD before running, or pass as env vars:
- *   ADMIN_EMAIL=you@example.com ADMIN_PASSWORD=secret node scripts/seedAdmin.js
+ *   ADMIN_PASSWORD=<strong password> node scripts/seedAdmin.js
+ *
+ * Optional: ADMIN_EMAIL (default admin@flooringjunction.com.au), ADMIN_NAME.
+ *
+ * - ADMIN_PASSWORD set      → admin is created, or its password is reset to it.
+ * - ADMIN_PASSWORD not set  → nothing is changed (safe to run on every deploy;
+ *                             it no longer resets the password to a default).
  */
 
 require('dotenv').config();
 const bcrypt = require('bcryptjs');
 const prisma = require('../src/utils/prisma');
 
-const ADMIN_EMAIL    = process.env.ADMIN_EMAIL    || 'admin@flooringjunction.com.au';
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'Admin@1234';
+const ADMIN_EMAIL    = (process.env.ADMIN_EMAIL || 'admin@flooringjunction.com.au').trim().toLowerCase();
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
 const ADMIN_NAME     = process.env.ADMIN_NAME     || 'Administrator';
 
 async function main() {
-  const hash = await bcrypt.hash(ADMIN_PASSWORD, 12);
+  const existing = await prisma.user.findUnique({ where: { email: ADMIN_EMAIL } });
 
+  if (!ADMIN_PASSWORD) {
+    if (existing) console.log(`✓ Admin ${ADMIN_EMAIL} already exists — password left unchanged.`);
+    else console.log(`! No admin created. Set ADMIN_PASSWORD (and optionally ADMIN_EMAIL) and run again.`);
+    return;
+  }
+  if (ADMIN_PASSWORD.length < 10) {
+    console.error('ADMIN_PASSWORD must be at least 10 characters.');
+    process.exitCode = 1;
+    return;
+  }
+
+  const hash = await bcrypt.hash(ADMIN_PASSWORD, 12);
   const user = await prisma.user.upsert({
     where:  { email: ADMIN_EMAIL },
-    update: { password: hash, role: 'admin', fullName: ADMIN_NAME },
+    update: { password: hash, role: 'admin' },
     create: { email: ADMIN_EMAIL, password: hash, role: 'admin', fullName: ADMIN_NAME },
   });
 
-  console.log(`\n✓ Admin user ready`);
-  console.log(`  ID:       ${user.id}`);
-  console.log(`  Email:    ${user.email}`);
-  console.log(`  Password: ${ADMIN_PASSWORD}  ← change this after first login!\n`);
+  console.log(`✓ Admin user ${existing ? 'password reset' : 'created'}: ${user.email} (id ${user.id})`);
 }
 
 main()
-  .catch(err => { console.error(err); process.exit(1); })
+  .catch(err => { console.error(err); process.exitCode = 1; })
   .finally(() => prisma.$disconnect());

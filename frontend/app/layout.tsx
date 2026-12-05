@@ -1,23 +1,20 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import NavBar from "@/components/NavBar";
+import AuthGuard from "@/components/AuthGuard";
 
 export const metadata: Metadata = {
-  title: {
-    default: "FloorManager",
-    template: "%s | FloorManager",
-  },
-  description: "Floor management system - Flooring Junction",
-  applicationName: "FloorManager",
-  keywords: ["flooring", "jobs", "products", "loans", "floor manager"],
+  title: "FloorManager",
+  description: 'Floor management system - Flooring Junction',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className="app-shell">
+    <html lang="en">
+      <body>
+        <AuthGuard />
         <NavBar />
-        <main className="app-main">{children}</main>
+        <main>{children}</main>
       </body>
     </html>
   );

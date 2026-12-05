@@ -31,16 +31,17 @@ function generatePDF(scriptName, data) {
   return new Promise((resolve, reject) => {
     const outPath = path.join(os.tmpdir(), `${scriptName}_${Date.now()}.pdf`);
     data.output_path = outPath;
+    // python-shell v5: run() returns a Promise (the old callback form never fires)
     PythonShell.run(
       path.join(__dirname, '..', 'utils', `${scriptName}.py`),
-      { args: [JSON.stringify(data)], pythonPath: process.env.PYTHON_PATH || 'python' },
-      (err, results) => {
-        if (err) return reject(err);
-        const ok = (results || []).find(r => r.startsWith('OK:'));
+      { args: [JSON.stringify(data)], pythonPath: process.env.PYTHON_PATH || 'python' }
+    )
+      .then((results) => {
+        const ok = (results || []).find(r => String(r).startsWith('OK:'));
         if (!ok) return reject(new Error('PDF script did not return OK'));
         resolve(outPath);
-      }
-    );
+      })
+      .catch(reject);
   });
 }
 

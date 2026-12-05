@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const fmt = (n: number) => n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const n = (v: number | string) => parseFloat(String(v) || "0") || 0;
 const fmtAUD = (v: number) => new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(v);

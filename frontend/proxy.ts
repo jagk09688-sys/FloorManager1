@@ -17,5 +17,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // /api is proxied to the backend (see next.config.js), which does its own auth check
+  matcher: ["/((?!api/|_next/static|_next/image|favicon.ico).*)"],
 };
