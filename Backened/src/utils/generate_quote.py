@@ -1,321 +1,320 @@
 """
 backend/src/utils/generate_quote.py
 
-Called by quoteRoute.js via python-shell.
-Receives one JSON argument: the job data dict.
-Writes a PDF to job_data['output_path'].
+Called by documentRoutes.js via python-shell.
+Receives one JSON argument: the quote data dict (see buildQuotePayload).
+Writes a PDF to data['output_path'] and prints "OK:<path>".
+
+Two layouts:
+  quote_mode == "simple"   → free-text scope box + terms + Net/GST/Total
+                             (total typed in by staff, GST worked back from it)
+  quote_mode == "detailed" → scope box + carpet options table + terms + totals
+                             (totals from the Cost & Sell line items)
 
 Install:  pip install reportlab
 """
 
+import os
 import sys
 import json
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
 from reportlab.lib.units import mm
+from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas as rl_canvas
 
-# ── Logo path — update this to wherever you store the logo on your server ──
-import os
 LOGO = os.path.join(os.path.dirname(__file__), "logo.png")
 
 W, H = A4
+LM, RM = 15 * mm, W - 15 * mm          # left / right margins
+BOX_W = RM - LM
 
-ORANGE = colors.HexColor("#E87722")
-DARK   = colors.HexColor("#1a1d2e")
-GREY   = colors.HexColor("#6b7280")
-LGREY  = colors.HexColor("#f3f4f6")
-LINE   = colors.HexColor("#e2e5ed")
+DARK  = colors.HexColor("#1a1d2e")
+GREY  = colors.HexColor("#555b66")
+LINE  = colors.HexColor("#9ca3af")
+LGREY = colors.HexColor("#f5f6f8")
+
+COMPANY = [
+    "Flooring Junction Pty Ltd",
+    "T/A Carpet World Hallam",
+    "3/2-10 Hallam South Road",
+    "HALLAM VIC 3803",
+    "P 03 9796 3255",
+    "info@carpetworldhallam.com.au",
+    "ABN 90 661 948 456",
+]
+
+FONT, BOLD, ITAL = "Helvetica", "Helvetica-Bold", "Helvetica-Oblique"
 
 
-def hrule(c, y, x1=15, x2=None, color=LINE, lw=0.5):
-    x2 = x2 or (W / mm - 15)
-    c.setStrokeColor(color)
-    c.setLineWidth(lw)
-    c.line(x1 * mm, y, x2 * mm, y)
+def money(v):
+    return f"${v:,.2f}"
 
 
-def draw_quote(c, job):
-    line_items = job.get("line_items", [])
-    quote_options = job.get("quote_options", [])
-    gst_rate   = float(job.get("gst_rate", 0.10))
+def num(v, default=0.0):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return default
 
-    gross    = sum(float(li["qty"]) * float(li["unit_sell"]) for li in line_items if float(li.get("unit_sell", 0)) > 0)
-    gst_amt  = gross * gst_rate
-    total    = gross + gst_amt
 
-    rx = W - 15 * mm
-    y  = H - 14 * mm
+def wrap(text, font, size, width):
+    """Split text on newlines, then wrap each line to the width."""
+    out = []
+    for para in str(text or "").replace("\r", "").split("\n"):
+        if not para.strip():
+            out.append("")
+            continue
+        out.extend(simpleSplit(para, font, size, width))
+    return out
 
-    # ── HEADER — company info (right) ────────────────────────────────────
-    c.setFont("Helvetica-Bold", 10)
-    c.setFillColor(DARK)
-    c.drawRightString(rx, y, "Flooring Junction Pty Ltd")
-    c.setFont("Helvetica", 8.5)
-    c.setFillColor(GREY)
-    for line in [
-        "3/2-10 Hallam South Road, HALLAM VIC 3803",
-        "P 03 9796 3255",
-        "info@flooringjunction.com.au",
-        "ABN 90 661 948 456",
-    ]:
-        y -= 5 * mm
-        c.drawRightString(rx, y, line)
 
-    y -= 8 * mm
-    hrule(c, y, color=ORANGE, lw=2)
-    y -= 9 * mm
+class Doc:
+    def __init__(self, c):
+        self.c = c
+        self.y = H - 14 * mm
 
-    # ── QUOTE TITLE + NUMBER ─────────────────────────────────────────────
-    c.setFont("Helvetica-Bold", 22)
-    c.setFillColor(DARK)
-    c.drawString(15 * mm, y, "Quote")
-    c.setFillColor(ORANGE)
-    c.drawRightString(rx, y, str(job.get("quote_number", "")))
+    def ensure(self, needed):
+        """Start a new page if fewer than `needed` points remain."""
+        if self.y - needed < 10 * mm:
+            self.c.showPage()
+            self.y = H - 20 * mm
 
-    y -= 5 * mm
-    c.setFont("Helvetica", 8)
-    c.setFillColor(GREY)
-    c.drawRightString(rx, y, f"Date: {job.get('quote_date', '')}")
+    def text_box(self, blocks, size=8.5, pad=4 * mm, fill=None, bold_headings=True):
+        """Draw a bordered box of (heading?, text) blocks; splits across pages."""
+        lead = size * 1.45
+        lines = []
+        for heading, body in blocks:
+            if lines:
+                lines.append(("", False))
+            if heading:
+                lines.append((heading, bold_headings))
+            if str(body or "").strip():
+                for ln in wrap(body, FONT, size, BOX_W - 2 * pad):
+                    lines.append((ln, False))
+        if not lines:
+            return
+        while lines:
+            avail = self.y - 20 * mm - 2 * pad
+            n = max(1, min(len(lines), int(avail // lead)))
+            chunk, lines = lines[:n], lines[n:]
+            box_h = len(chunk) * lead + 2 * pad
+            c = self.c
+            c.setLineWidth(0.6)
+            c.setStrokeColor(LINE)
+            if fill:
+                c.setFillColor(fill)
+                c.rect(LM, self.y - box_h, BOX_W, box_h, fill=1, stroke=1)
+            else:
+                c.rect(LM, self.y - box_h, BOX_W, box_h, fill=0, stroke=1)
+            ty = self.y - pad - size
+            for txt, bold in chunk:
+                c.setFont(BOLD if bold else FONT, size)
+                c.setFillColor(DARK)
+                if txt:
+                    c.drawString(LM + pad, ty, txt)
+                ty -= lead
+            self.y -= box_h
+            if lines:
+                c.showPage()
+                self.y = H - 20 * mm
+        self.y -= 4 * mm
 
-    y -= 5 * mm
-    hrule(c, y)
-    y -= 8 * mm
 
-    # ── CLIENT + SITE ────────────────────────────────────────────────────
-    c.setFont("Helvetica-Bold", 9.5)
-    c.setFillColor(DARK)
-    c.drawString(15 * mm, y, job.get("customer_name", ""))
-
-    c.setFont("Helvetica", 9)
-    c.setFillColor(GREY)
-    c.drawString(15 * mm, y - 5 * mm,  f"{job.get('customer_state','')}   {job.get('customer_country','')}")
-    c.drawString(15 * mm, y - 10 * mm, job.get("customer_email", ""))
-
-    c.setFont("Helvetica", 9)
-    c.setFillColor(DARK)
-    c.drawRightString(rx, y,           job.get("site_address", ""))
-    c.drawRightString(rx, y - 5 * mm,  f"{job.get('site_suburb','')}  {job.get('site_state','')}")
-    c.drawRightString(rx, y - 10 * mm, job.get("site_country", ""))
-
-    y -= 17 * mm
-    hrule(c, y)
-    y -= 8 * mm
-
-    # ── LINE ITEMS TABLE ─────────────────────────────────────────────────
-    if line_items:
-        c.setFont("Helvetica-Bold", 11)
+def draw_header(d, data):
+    c = d.c
+    top = d.y
+    # Logo (left) — falls back to the trading name in text
+    if os.path.exists(LOGO):
+        c.drawImage(LOGO, LM, top - 18 * mm, width=60 * mm, height=18 * mm,
+                    preserveAspectRatio=True, anchor="w", mask="auto")
+    else:
+        c.setFont(BOLD, 20)
         c.setFillColor(DARK)
-        c.drawString(15 * mm, y, "Carpet options")
-        y -= 7 * mm
+        c.drawString(LM, top - 12 * mm, "CARPETWORLD")
 
-        # Table header
-        c.setFillColor(LGREY)
-        c.setStrokeColor(LINE)
-        c.setLineWidth(0.4)
-        c.rect(15 * mm, y - 7 * mm, W - 30 * mm, 7 * mm, fill=1)
+    # Company block (right)
+    y = top
+    for i, line in enumerate(COMPANY):
+        c.setFont(BOLD if line.startswith("P ") else FONT, 7)
+        c.setFillColor(DARK)
+        c.drawRightString(RM, y, line)
+        y -= 3.2 * mm
 
-        c.setFont("Helvetica-Bold", 8)
-        c.setFillColor(GREY)
-        c.drawString(18 * mm,     y - 5 * mm, "Description")
-        c.drawRightString(rx - 40 * mm, y - 5 * mm, "Qty")
-        c.drawRightString(rx - 20 * mm, y - 5 * mm, "Unit Price")
-        c.drawRightString(rx,           y - 5 * mm, "Total")
-        y -= 7 * mm
+    d.y = min(y, top - 20 * mm) - 3 * mm
+    c.setStrokeColor(colors.HexColor("#e5e7eb"))
+    c.setLineWidth(0.5)
+    c.line(0, d.y, W, d.y)
+    d.y -= 9 * mm
 
-        if quote_options:
-            display_items = quote_options[:4]
-            while len(display_items) < 4:
-                display_items.append({
-                    "label":       f"Option {len(display_items) + 1}",
-                    "description": "Other option — price on request",
-                    "qty":         1,
-                    "unitSell":    0,
-                })
+    # Title / number / date (right) and customer (left)
+    y0 = d.y
+    c.setFont(BOLD, 20)
+    c.setFillColor(DARK)
+    c.drawRightString(RM, y0, "Quote")
+    c.setFont(BOLD, 13)
+    c.drawRightString(RM, y0 - 7 * mm, str(data.get("quote_number", "")))
+    c.setFont(FONT, 9.5)
+    c.drawRightString(RM, y0 - 12.5 * mm, str(data.get("quote_date", "")))
 
-            for li in display_items:
-                qty       = float(li.get("qty", 0))
-                unit_sell = float(li.get("unitSell", 0))
-                line_tot  = qty * unit_sell
+    c.setFont(FONT, 10)
+    cy = y0 - 6 * mm
+    c.drawString(LM + 4 * mm, cy, str(data.get("customer_name", "")))
+    cy -= 8 * mm
+    loc = "   ".join(s for s in [data.get("customer_state", ""), data.get("customer_country", "")] if s)
+    if loc:
+        c.drawString(LM + 6 * mm, cy, loc)
+        cy -= 8 * mm
+    if data.get("customer_email"):
+        c.drawString(LM + 4 * mm, cy, str(data["customer_email"]))
+        cy -= 6 * mm
+    if data.get("customer_phone"):
+        c.drawString(LM + 4 * mm, cy, str(data["customer_phone"]))
+        cy -= 6 * mm
 
-                c.setFillColor(colors.HexColor("#fafafa"))
-                c.setStrokeColor(LINE)
-                c.setLineWidth(0.3)
-                c.rect(15 * mm, y - 6 * mm, W - 30 * mm, 6 * mm, fill=1)
+    # Site address (right, under the date)
+    # e.g. "8-16 Villas Rd Dandenong South" / "VIC  Australia"
+    sy = y0 - 25 * mm
+    line1 = " ".join(s for s in [str(data.get("site_address", "")).strip(), str(data.get("site_suburb", "")).strip()] if s)
+    line2 = "  ".join(s for s in [str(data.get("site_state", "")).strip(), str(data.get("site_country", "")).strip()] if s)
+    if line1:
+        c.setFont(FONT, 9.5)
+        for ln in simpleSplit(line1, FONT, 9.5, BOX_W / 2):
+            c.drawRightString(RM, sy, ln)
+            sy -= 5 * mm
+        if line2:
+            c.drawRightString(RM, sy, line2)
+            sy -= 5 * mm
 
-                c.setFont("Helvetica", 8.5)
-                c.setFillColor(DARK)
-                desc = f"{li.get('label', '')}: {li.get('description', '')}".strip()
-                c.drawString(18 * mm,           y - 4.5 * mm, desc)
-                c.drawRightString(rx - 40 * mm, y - 4.5 * mm, f"{qty:g}")
-                if unit_sell > 0:
-                    c.drawRightString(rx - 20 * mm, y - 4.5 * mm, f"${unit_sell:,.2f}")
-                    c.drawRightString(rx,           y - 4.5 * mm, f"${line_tot:,.2f}")
-                else:
-                    c.drawRightString(rx - 20 * mm, y - 4.5 * mm, "Price on request")
-                    c.drawRightString(rx,           y - 4.5 * mm, "-")
-                y -= 6 * mm
+    d.y = min(cy, sy) - 8 * mm
 
-            y -= 4 * mm
-            hrule(c, y)
-            y -= 6 * mm
-        elif line_items:
-            display_items = line_items[:4]
-            while len(display_items) < 4:
-                display_items.append({"description": "Other option — price on request", "qty": 1, "unit_sell": 0, "is_header": False})
 
-            for li in display_items:
-                qty       = float(li.get("qty", 0))
-                unit_sell = float(li.get("unit_sell", 0))
-                line_tot  = qty * unit_sell
+def scope_blocks(data):
+    q = data.get("quote", {}) or {}
+    blocks = []
+    if q.get("supplyInstall"):
+        blocks.append(("TO SUPPLY AND INSTALL :", q["supplyInstall"]))
+    if q.get("rooms"):
+        blocks.append(("TO:", q["rooms"]))
+    if data.get("quote_mode") == "simple":
+        if q.get("simpleExclusions"):
+            blocks.append(("THIS QUOTATION DOES NOT INCLUDE:", q["simpleExclusions"]))
+        if q.get("simpleNotes"):
+            blocks.append(("", q["simpleNotes"]))
+    else:
+        if q.get("inclusions"):
+            blocks.append(("THIS QUOTATION INCLUDES:", q["inclusions"]))
+        if q.get("exclusions"):
+            blocks.append(("THIS QUOTATION DOES NOT INCLUDE:", q["exclusions"]))
+    return blocks
 
-                c.setFillColor(colors.HexColor("#fafafa"))
-                c.setStrokeColor(LINE)
-                c.setLineWidth(0.3)
-                c.rect(15 * mm, y - 6 * mm, W - 30 * mm, 6 * mm, fill=1)
 
-                c.setFont("Helvetica", 8.5)
-                c.setFillColor(DARK)
-                c.drawString(18 * mm,           y - 4.5 * mm, li.get("description", ""))
-                c.drawRightString(rx - 40 * mm, y - 4.5 * mm, f"{qty:g}")
-                if unit_sell > 0:
-                    c.drawRightString(rx - 20 * mm, y - 4.5 * mm, f"${unit_sell:,.2f}")
-                    c.drawRightString(rx,           y - 4.5 * mm, f"${line_tot:,.2f}")
-                else:
-                    c.drawRightString(rx - 20 * mm, y - 4.5 * mm, "Price on request")
-                    c.drawRightString(rx,           y - 4.5 * mm, "-")
-                y -= 6 * mm
-
-            y -= 4 * mm
-            hrule(c, y)
-            y -= 6 * mm
-        else:
-        # No line items — show description box instead
-        desc_lines = [
-            ("TO SUPPLY AND INSTALL:", True),
-            ("<Timber> USING <Underlay> underlay.", False),
-            ("", False),
-            ("TO:", True),
-            ("<Rooms>", False),
-            ("", False),
-            ("THIS QUOTATION INCLUDES:", True),
-            ("TAKE UP AND DISPOSAL OF EXISTING CARPET.", False),
-            ("BASIC FURNITURE HANDLING.", False),
-        ]
-        box_h = len(desc_lines) * 5 * mm + 10 * mm
-        c.setFillColor(colors.white)
-        c.setStrokeColor(LINE)
-        c.setLineWidth(0.5)
-        c.rect(15 * mm, y - box_h, W - 30 * mm, box_h, fill=1)
-        ty = y - 6 * mm
-        for text, bold in desc_lines:
-            if not text:
-                ty -= 2 * mm
-                continue
-            c.setFont("Helvetica-Bold" if bold else "Helvetica", 8.5)
-            c.setFillColor(DARK)
-            c.drawString(19 * mm, ty, text)
-            ty -= 5 * mm
-        y = y - box_h - 5 * mm
-
-    # ── PAYMENT TERMS ─────────────────────────────────────────────────────
-    pt_h = 46 * mm
+def draw_options(d, data):
+    opts = (data.get("quote", {}) or {}).get("carpetOptions") or []
+    if not opts:
+        return
+    c = d.c
+    row_h = 6.5 * mm
+    d.y -= 2 * mm
+    d.ensure(row_h * (len(opts) + 2))
+    c.setFont(BOLD, 10)
+    c.setFillColor(DARK)
+    c.drawString(LM, d.y, "Carpet options")
+    d.y -= 4 * mm
     c.setFillColor(LGREY)
     c.setStrokeColor(LINE)
     c.setLineWidth(0.5)
-    c.rect(15 * mm, y - pt_h, W - 30 * mm, pt_h, fill=1)
-
-    py = y - 6 * mm
-    c.setFont("Helvetica-Bold", 10)
-    c.setFillColor(ORANGE)
-    c.drawString(19 * mm, py, "C.O.D.")
-
-    py -= 7 * mm
-    c.setFont("Helvetica-Bold", 8)
-    c.setFillColor(DARK)
-    c.drawString(19 * mm, py, "PAYMENT TERMS")
-
-    c.setFont("Helvetica", 8)
+    c.rect(LM, d.y - row_h, BOX_W, row_h, fill=1, stroke=1)
+    c.setFont(BOLD, 8)
     c.setFillColor(GREY)
-    for tline in [
-        "Initial deposit 50%, Balance to be paid 3 working day's prior to installation.",
-        "All orders $1000 or under are to be paid in full upon acceptance of quotation.",
-        "Payment can be made by CASH, CHEQUE or CREDIT CARD.",
-        "Alternatively, payment can be made by ELECTRONIC TRANSFER",
-        "[please put job name or number as reference].",
-    ]:
-        py -= 4.5 * mm
-        c.drawString(19 * mm, py, tline)
+    ty = d.y - 4.5 * mm
+    c.drawString(LM + 3 * mm, ty, "Description")
+    c.drawRightString(RM - 55 * mm, ty, "Qty")
+    c.drawRightString(RM - 25 * mm, ty, "Unit Price")
+    c.drawRightString(RM - 3 * mm, ty, "Total")
+    d.y -= row_h
+    for o in opts[:4]:
+        qty, unit = num(o.get("qty"), 1), num(o.get("unitSell"))
+        c.setStrokeColor(LINE)
+        c.rect(LM, d.y - row_h, BOX_W, row_h, fill=0, stroke=1)
+        c.setFont(FONT, 8.5)
+        c.setFillColor(DARK)
+        ty = d.y - 4.5 * mm
+        desc = f"{o.get('label', '')}: {o.get('description', '')}".strip(": ")
+        desc = simpleSplit(desc, FONT, 8.5, BOX_W - 90 * mm)[0] if desc else ""
+        c.drawString(LM + 3 * mm, ty, desc)
+        c.drawRightString(RM - 55 * mm, ty, f"{qty:g}")
+        c.drawRightString(RM - 25 * mm, ty, money(unit) if unit > 0 else "Price on request")
+        c.drawRightString(RM - 3 * mm, ty, money(qty * unit) if unit > 0 else "-")
+        d.y -= row_h
+    d.y -= 6 * mm
 
-    py -= 7 * mm
-    c.setFont("Helvetica-Bold", 9.5)
-    c.setFillColor(DARK)
-    c.drawString(19 * mm, py, "BSB 063 237,  ACCOUNT NO. 1048 7235")
-    py -= 5.5 * mm
-    c.drawString(19 * mm, py, "Account name: Flooring Junction Pty. Ltd.")
 
-    y -= pt_h + 6 * mm
+def totals(data):
+    rate = num(data.get("gst_rate"), 0.10)
+    if data.get("quote_mode") == "simple":
+        total = round(num((data.get("quote", {}) or {}).get("simpleTotal")), 2)
+        net = round(total / (1 + rate), 2)
+        return net, round(total - net, 2), total, rate
+    net = sum(num(li.get("qty")) * num(li.get("unit_sell")) for li in data.get("line_items", []))
+    gst = net * rate
+    return net, gst, net + gst, rate
 
-    # ── TOTALS TABLE ─────────────────────────────────────────────────────
-    tot_h = 24 * mm
-    divX  = W - 65 * mm
 
-    c.setFillColor(colors.white)
+def draw_totals(d, data):
+    c = d.c
+    net, gst, total, rate = totals(data)
+    box_h = 22 * mm
+    d.ensure(box_h + 10 * mm)  # keep totals + sign-off together
+    split = LM + BOX_W * 0.62
     c.setStrokeColor(LINE)
-    c.setLineWidth(0.5)
-    c.rect(15 * mm, y - tot_h, W - 30 * mm, tot_h, fill=1)
-    c.line(divX, y, divX, y - tot_h)
+    c.setLineWidth(0.6)
+    c.rect(LM, d.y - box_h, BOX_W, box_h, fill=0, stroke=1)
+    c.line(split, d.y, split, d.y - box_h)
+    rows = [("Net", money(net), False), (f"GST  {rate * 100:g}%", money(gst), False), ("Total", money(total), True)]
+    ry = d.y - 7 * mm
+    for label, val, big in rows:
+        c.setFont(BOLD if big else FONT, 10.5 if big else 10)
+        c.setFillColor(DARK)
+        c.drawRightString(RM - 33 * mm, ry, label)
+        c.drawString(RM - 31 * mm, ry, val)
+        ry -= 6 * mm
+    d.y -= box_h + 7 * mm
 
-    row_y = y - 6 * mm
-    for lbl, val, big in [
-        (f"Net", f"${gross:,.2f}", False),
-        (f"GST  {int(gst_rate*100)}%", f"${gst_amt:,.2f}", False),
-        ("Total", f"${total:,.2f}", True),
-    ]:
-        c.setFont("Helvetica", 9)
-        c.setFillColor(GREY)
-        c.drawRightString(divX - 4 * mm, row_y, lbl)
-        c.setFont("Helvetica-Bold", 11 if big else 9)
-        c.setFillColor(ORANGE if big else DARK)
-        c.drawRightString(rx, row_y, val)
-        row_y -= 6 * mm
 
-    y -= tot_h + 6 * mm
-
-    # ── SIGNATURE ────────────────────────────────────────────────────────
-    hrule(c, y)
-    y -= 6 * mm
-    c.setFont("Helvetica", 8.5)
+def draw_signoff(d, data):
+    q = data.get("quote", {}) or {}
+    name = q.get("preparedBy") or data.get("rep_name") or ""
+    if not name:
+        return
+    c = d.c
+    d.ensure(9 * mm)
+    c.setFont(ITAL, 9.5)
     c.setFillColor(DARK)
-    c.drawString(15 * mm, y, job.get("rep_name", ""))
-    y -= 4.5 * mm
-    c.setFont("Helvetica", 8)
-    c.setFillColor(GREY)
-    c.drawString(15 * mm, y, job.get("rep_location", ""))
+    c.drawCentredString(W / 2, d.y, name)
+    c.drawCentredString(W / 2, d.y - 5 * mm, "Carpet World Hallam")
 
-    # ── FOOTER — logo centred at bottom ──────────────────────────────────
-    logo_h = 18 * mm
-    logo_w = 32 * mm
-    hrule(c, 8 * mm + logo_h + 5 * mm, color=ORANGE, lw=1.5)
 
-    if os.path.exists(LOGO):
-        logo_x = (W - logo_w) / 2
-        c.drawImage(LOGO, logo_x, 8 * mm, width=logo_w, height=logo_h,
-                    preserveAspectRatio=True, mask='auto')
-    else:
-        # Fallback text if logo file not found
-        c.setFont("Helvetica-Bold", 10)
-        c.setFillColor(ORANGE)
-        c.drawCentredString(W / 2, 12 * mm, "Flooring Junction")
-
+def draw_quote(c, data):
+    d = Doc(c)
+    draw_header(d, data)
+    simple = data.get("quote_mode") == "simple"
+    d.text_box(scope_blocks(data), size=8.5, bold_headings=not simple)  # simple: plain, like the Carpet World quote
+    if not simple:
+        draw_options(d, data)
+    terms = (data.get("quote", {}) or {}).get("paymentTerms") or data.get("default_terms", "")
+    blocks = ([("C.O.D.", "")] if not simple else []) + ([("", terms)] if terms else [])
+    if blocks:
+        d.text_box(blocks, size=8.5, pad=5 * mm)
+    draw_totals(d, data)
+    draw_signoff(d, data)
     c.save()
 
 
 if __name__ == "__main__":
-    raw      = sys.argv[1]
-    job_data = json.loads(raw)
+    job_data = json.loads(sys.argv[1])
     out_path = job_data.get("output_path", "/tmp/quote_output.pdf")
-
     cv = rl_canvas.Canvas(out_path, pagesize=A4)
+    cv.setTitle(f"Quote {job_data.get('quote_number', '')}")
     draw_quote(cv, job_data)
     print(f"OK:{out_path}")

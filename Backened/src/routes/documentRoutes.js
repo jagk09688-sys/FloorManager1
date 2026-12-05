@@ -60,6 +60,14 @@ function generatePDF(scriptName, jobData) {
 }
 
 // ── Helper: build quote payload from job ─────────────────────────────────────
+// Used when a quote was never saved with its own payment terms (matches the Quote tab default)
+const DEFAULT_QUOTE_TERMS = `PAYMENT TERMS: Initial deposit 30%. Balance to be paid 3 working day's prior to installation.
+All orders that are $1000 or under are to be paid in full upon acceptance of quotation.
+
+Payment can be made with CASH, CHEQUE or CREDIT CARD. Alternatively, payment can be made by
+ELECTRONIC TRANSFER [please put job name or number as reference].
+BSB 063 237, ACCOUNT NO, 1048 7235`;
+
 async function buildQuotePayload(jobId) {
   const job = await prisma.job.findUnique({
     where: { id: parseInt(jobId) },
@@ -70,11 +78,11 @@ async function buildQuotePayload(jobId) {
   });
   if (!job) throw new Error('Job not found');
 
-  const count = await prisma.job.count({ where: { id: { lte: job.id } } });
-
+  // Quote tab text (scope, terms, mode, simple total…) is stored as JSON in job.description
   let quoteData = {};
   try {
     quoteData = job.description ? JSON.parse(job.description) : {};
+    if (typeof quoteData !== 'object' || quoteData === null) quoteData = {};
   } catch (err) {
     quoteData = {};
   }
@@ -98,12 +106,17 @@ async function buildQuotePayload(jobId) {
   }
 
   return {
-    quote_number:    `Q-${String(job.id).padStart(5, '0')}`,
-    quote_date:      new Date().toLocaleDateString('en-AU'),
-    customer_name:   job.customer?.name || job.title,
-    customer_state:  job.siteState || '',
+    // Same number and date format as the Quote tab (e.g. "42494", "22 Jan 2024")
+    quote_number:    String(job.leadNumber || job.id),
+    quote_date:      new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }),
+    quote_mode:      quoteData.mode === 'simple' ? 'simple' : 'detailed',
+    quote:           { ...quoteData, carpetOptions: quoteOptions },
+    default_terms:   DEFAULT_QUOTE_TERMS,
+    customer_name:   job.customer?.name || job.contactName || job.title,
+    customer_state:  [job.customer?.state, job.customer?.postcode].filter(Boolean).join(' ') || job.siteState || '',
     customer_country:job.siteCountry || 'Australia',
     customer_email:  job.customer?.email || job.contactEmail || '',
+    customer_phone:  job.customer?.phone || job.contactPhone || '',
     site_address:    job.siteStreet || '',
     site_suburb:     job.siteTown || '',
     site_state:      job.siteState || '',
@@ -183,7 +196,7 @@ router.post('/:id/quote/pdf', async (req, res) => {
     const payload  = await buildQuotePayload(req.params.id);
     const pdfPath  = await generatePDF('generate_quote', payload);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `inline; filename="Quote-${payload.quote_number}.pdf"`);
+    res.setHeader('Content-Disposition', `inline; filename="Quote-${payload.quote_number.replace(/[^\w.-]/g, "_")}.pdf"`);
     fs.createReadStream(pdfPath).pipe(res).on('finish', () => fs.unlink(pdfPath, () => {}));
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -205,7 +218,7 @@ router.post('/:id/quote/email', async (req, res) => {
       to:          emailTo,
       subject:     subject || `Quote ${payload.quote_number} — Flooring Junction`,
       text:        body   || `Please find attached your quote ${payload.quote_number}.\n\nThank you for choosing Flooring Junction.`,
-      attachments: [{ filename: `Quote-${payload.quote_number}.pdf`, path: pdfPath }],
+      attachments: [{ filename: `Quote-${payload.quote_number.replace(/[^\w.-]/g, "_")}.pdf`, path: pdfPath }],
     });
 
     fs.unlink(pdfPath, () => {});
