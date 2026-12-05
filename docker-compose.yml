@@ -1,4 +1,11 @@
-version: "3.9"
+# FloorManager — production stack
+#
+# Secrets and settings come from the .env file next to this one
+# (copy .env.example to .env and fill it in). Never put passwords here:
+# this file is committed to git.
+#
+#   docker compose up -d --build
+#   open http://<server>:3000   (or put a reverse proxy with HTTPS in front)
 
 services:
 
@@ -10,7 +17,7 @@ services:
     environment:
       POSTGRES_DB:       flooring_junction
       POSTGRES_USER:     postgres
-      POSTGRES_PASSWORD: admin123
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - fm_pgdata:/var/lib/postgresql/data   # data persists across restarts
     healthcheck:
@@ -18,6 +25,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    # No ports published: only the backend can reach the database.
 
   # ── Node / Express backend ─────────────────────────────────────────────────
   backend:
@@ -30,18 +38,25 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL:  postgresql://postgres:admin123@db:5432/flooring_junction
-      APP_PORT:      5001
-      NODE_ENV:      production
-      JWT_SECRET:    fm-super-secret-key-change-me
-      JWT_EXPIRES:   8h
-      SMTP_HOST:     smtp.gmail.com
-      SMTP_PORT:     587
-      SMTP_USER:     jagk09688@gmail.com
-      SMTP_PASS:     your-app-password
-      SMTP_FROM:     "Flooring Junction <jagk09688@gmail.com>"
+      DATABASE_URL:   postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/flooring_junction
+      APP_PORT:       5001
+      NODE_ENV:       production
+      JWT_SECRET:     ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRES:    ${JWT_EXPIRES:-8h}
+      CORS_ORIGINS:   ${CORS_ORIGINS:-http://localhost:3000}
+      SMTP_HOST:      ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT:      ${SMTP_PORT:-587}
+      SMTP_USER:      ${SMTP_USER:-}
+      SMTP_PASS:      ${SMTP_PASS:-}
+      SMTP_FROM:      ${SMTP_FROM:-}
+      SMTP_TO:        ${SMTP_TO:-}
+      ADMIN_EMAIL:    ${ADMIN_EMAIL:-admin@flooringjunction.com.au}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    volumes:
+      - fm_uploads:/app/uploads              # uploaded floor plans / photos
+    # Only reachable from this machine; the website talks to it internally.
     ports:
-      - "5001:5001"
+      - "127.0.0.1:5001:5001"
 
   # ── Next.js frontend ───────────────────────────────────────────────────────
   frontend:
@@ -49,9 +64,10 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        # At build time the browser calls the HOST machine's port 5001
-        # (because the browser is not inside Docker)
-        NEXT_PUBLIC_API_URL: http://localhost:5001/api
+        # Browser calls /api on the same address as the website;
+        # the Next.js server forwards them to the backend container.
+        NEXT_PUBLIC_API_URL: /api
+        BACKEND_URL:         http://backend:5001
     container_name: fm-frontend
     restart: unless-stopped
     depends_on:
@@ -59,7 +75,8 @@ services:
     environment:
       NODE_ENV: production
     ports:
-      - "3000:3000"
+      - "${APP_PORT:-3000}:3000"
 
 volumes:
-  fm_pgdata:    # named volume — database survives container rebuilds
+  fm_pgdata:    # database — survives container rebuilds
+  fm_uploads:   # uploaded files — survives container rebuilds

@@ -15,7 +15,7 @@
  *   SMTP_HOST=smtp.gmail.com
  *   SMTP_PORT=587
  *   SMTP_USER=your@gmail.com
- *   SMTP_PASS=your-app-password
+ *   SMTP_PASS=<your Gmail app password>
  *   SMTP_FROM="Flooring Junction <your@gmail.com>"
  */
 
@@ -45,16 +45,17 @@ function generatePDF(scriptName, jobData) {
     const outPath = path.join(os.tmpdir(), `${scriptName}_${Date.now()}.pdf`);
     jobData.output_path = outPath;
 
+    // python-shell v5: run() returns a Promise (the old callback form never fires)
     PythonShell.run(
       path.join(__dirname, '..', 'utils', `${scriptName}.py`),
-      { args: [JSON.stringify(jobData)], pythonPath: process.env.PYTHON_PATH || 'python' },
-      (err, results) => {
-        if (err) return reject(err);
-        const ok = (results || []).find(r => r.startsWith('OK:'));
+      { args: [JSON.stringify(jobData)], pythonPath: process.env.PYTHON_PATH || 'python' }
+    )
+      .then((results) => {
+        const ok = (results || []).find(r => String(r).startsWith('OK:'));
         if (!ok) return reject(new Error('PDF script did not return OK'));
         resolve(outPath);
-      }
-    );
+      })
+      .catch(reject);
   });
 }
 

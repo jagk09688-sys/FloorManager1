@@ -17,10 +17,16 @@ const fs       = require('fs');
 const router   = express.Router();
 const prisma   = require('../utils/prisma');
 
+// Only numeric job ids are allowed in paths (blocks "../" path tricks)
+router.param('jobId', (req, res, next, value) => {
+  if (!/^\d+$/.test(value)) return res.status(400).json({ error: 'Invalid job id' });
+  next();
+});
+
 // Upload storage — Backened/uploads/jobs/:jobId/
 const storage = multer.diskStorage({
   destination: (req, _file, cb) => {
-    const dir = path.join(__dirname, '..', '..', 'uploads', 'jobs', req.params.jobId);
+    const dir = path.join(__dirname, '..', '..', 'uploads', 'jobs', String(parseInt(req.params.jobId, 10)));
     fs.mkdirSync(dir, { recursive: true });
     cb(null, dir);
   },
@@ -118,9 +124,15 @@ router.get('/:jobId/media/:id/file', async (req, res) => {
     const file = await prisma.mediaFile.findUnique({ where: { id: parseInt(req.params.id) } });
     if (!file) return res.status(404).json({ error: 'Not found' });
     const filePath = path.join(__dirname, '..', '..', 'uploads', 'jobs', String(file.jobId), file.fileName);
+    // A missing file used to crash the whole server (unhandled stream error).
+    if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'File is missing on the server' });
+    const asciiName = file.originalName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
     res.setHeader('Content-Type', file.mimeType);
-    res.setHeader('Content-Disposition', `inline; filename="${file.originalName}"`);
-    fs.createReadStream(filePath).pipe(res);
+    res.setHeader('Content-Disposition', `inline; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(file.originalName)}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const stream = fs.createReadStream(filePath);
+    stream.on('error', () => { if (!res.headersSent) res.status(500).end(); else res.destroy(); });
+    stream.pipe(res);
   } catch (err) { res.status(500).json({ error: err.message }); }
 });
 

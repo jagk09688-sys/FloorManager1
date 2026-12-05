@@ -2,9 +2,8 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Search } from "lucide-react";
 
-const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const RECENT_KEY = "fm_recent_jobs";
 const MAX_RECENT = 8;
 
@@ -139,7 +138,7 @@ export default function GlobalSearch() {
         fontFamily: "'DM Sans', sans-serif",
       }}
     >
-      <Search size={14} /> Search jobs…
+      🔍 Search jobs…
       <span style={{ fontSize: 10, background: "#e5e7eb", borderRadius: 4, padding: "1px 5px", color: "#6b7280", marginLeft: 4 }}>
         Ctrl+K
       </span>

@@ -9,6 +9,7 @@ const cors    = require('cors');
 const { logger }                         = require('./src/utils/logger');
 const { NODE_ENV, APP_PORT, CORS_ORIGINS } = require('./src/config/config');
 const errorHandler                       = require('./src/middleware/errorHandler');
+const { requireAuth }                    = require('./src/middleware/requireAuth');
 
 // ── Route imports ────────────────────────────────────────────
 const routes         = require('./src/routes');
@@ -29,10 +30,14 @@ const contactRoutes         = require('./src/routes/contactRoutes');
 
 // ── App ──────────────────────────────────────────────────────
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', 1); // requests arrive via the Next.js proxy / a reverse proxy
 
 // ── Middleware ───────────────────────────────────────────────
+// The browser normally reaches the API through the frontend's /api proxy
+// (same origin), so CORS only matters for direct calls from the listed origins.
 app.use(cors({
-  origin: true,
+  origin: CORS_ORIGINS,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'Access-Control-Request-Private-Network'],
   exposedHeaders: ['Access-Control-Allow-Private-Network'],
@@ -44,11 +49,23 @@ app.use((_req, res, next) => {
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
   next();
 });
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: false }));
 app.use(morgan(NODE_ENV === 'production' ? 'combined' : 'dev', { stream: logger.stream }));
 
-// ── Routes ───────────────────────────────────────────────────
+// ── Health check (public) ────────────────────────────────────
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// ── Public routes ────────────────────────────────────────────
+app.use('/api/auth', authRoutes);     // login + token check
+app.use('/api',      contactRoutes);  // website enquiry form (POST /api/enquiry)
+app.get('/api', (_req, res) => res.json({ message: 'API is running' }));
+
+// ── Everything below requires a valid login ──────────────────
+app.use('/api', requireAuth);
+
 app.use('/api',       routes);
 app.use('/api/users', userRoutes);
 
@@ -67,13 +84,6 @@ app.use('/api/billing', invoicePdfRoute);
 app.use('/api/products',  productRoutes);
 app.use('/api/loans',     loanRoutes);
 app.use('/api/schedule',  globalScheduleRoutes);
-app.use('/api/auth',      authRoutes);
-app.use('/api',          contactRoutes);
-
-// ── Health check ─────────────────────────────────────────────
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
-});
 
 // ── 404 handler ───────────────────────────────────────────────
 app.use((req, res) => {
