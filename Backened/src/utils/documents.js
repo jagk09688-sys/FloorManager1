@@ -99,9 +99,10 @@ async function buildQuotePayload(jobId) {
 
   // Quote tab text (scope, terms, mode, simple total…) is stored as JSON in job.description
   const quoteData = parseQuoteData(job.description);
+  // Extra options (Option 2–4): another carpet at a different sell rate
   const carpetOptions = Array.isArray(quoteData.carpetOptions)
-    ? quoteData.carpetOptions.slice(0, 4).map((o) => ({
-        label: o.label || '', description: o.description || '', qty: o.qty ?? 1, unitSell: o.unitSell ?? 0,
+    ? quoteData.carpetOptions.slice(0, 3).map((o) => ({
+        description: String(o?.description || ''), rate: Number(o?.rate) || 0,
       }))
     : [];
   const cust = job.customer || {};
@@ -120,7 +121,9 @@ async function buildQuotePayload(jobId) {
     site_lines:     [job.siteStreet, joinParts([job.siteTown, job.siteState, job.siteZip])],
     rep_name:       '',
     gst_rate:       (job.gstRate || 10) / 100,
-    line_items:     job.lineItems.filter(li => !li.isHeader).map(li => ({ qty: li.qty, unit_sell: li.unitSell })),
+    line_items:     job.lineItems.filter(li => !li.isHeader).map(li => ({
+      description: li.description, type: li.type, qty: li.qty, unit_sell: li.unitSell,
+    })),
     _job: job,
   };
 }

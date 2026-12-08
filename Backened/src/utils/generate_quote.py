@@ -9,11 +9,12 @@ src/utils/documents.js). Writes a PDF to data['output_path'] and prints
 Two layouts:
   quote_mode == "simple"   → scope text + terms + Net/GST/Total
                              (total typed in by staff, GST worked back from it)
-  quote_mode == "detailed" → scope + carpet options (one price per option)
-                             + terms + totals from the Cost & Sell lines
+  quote_mode == "detailed" → scope + terms + totals from the Cost & Sell lines
 
-Unit prices and quantities are never printed: the customer sees one price
-per carpet option and the quote totals.
+Either style can list carpet options when the customer asks for choices:
+Option 1 is the quote; each other option swaps only the carpet's sell rate,
+so its full price = quote total + (rate - carpet rate) x carpet qty x (1+GST).
+Unit prices and quantities are never printed.
 
 Install:  pip install reportlab
 """
@@ -22,6 +23,7 @@ import sys
 import json
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
+from reportlab.lib import colors
 from reportlab.lib.utils import simpleSplit
 
 from pdf_brand import (BrandCanvas, Flow, LM, RM, CW, DARK, TEXT, MUTED, LINE, SOFT, ORANGE,
@@ -54,47 +56,73 @@ def scope_blocks(data):
     return blocks
 
 
-def priced_options(data):
-    """Carpet options with a price; each option's price = qty × unit sell."""
-    out = []
-    for o in (data.get("quote", {}) or {}).get("carpetOptions") or []:
-        price = num(o.get("qty"), 1) * num(o.get("unitSell"))
-        if price > 0:
-            out.append((str(o.get("label") or "").strip(), str(o.get("description") or "").strip(), price))
-    return out[:4]
+def carpet_line(line_items):
+    """The Cost & Sell carpet line: first material line mentioning "carpet",
+    else the first material line. Keep in step with findCarpetLine() in
+    frontend/lib/documents.ts."""
+    rows = [li for li in line_items if str(li.get("type") or "M") not in ("L", "O")]
+    for li in rows:
+        if "carpet" in str(li.get("description") or "").lower():
+            return li
+    return rows[0] if rows else None
 
 
-def draw_options(f, data):
-    opts = priced_options(data)
+def option_total(base_total, carpet, rate, gst_rate):
+    """Full price inc GST when the carpet sells at `rate` instead (ex GST)."""
+    diff = (num(rate) - num(carpet.get("unit_sell"))) * num(carpet.get("qty")) * (1 + gst_rate)
+    return round(base_total + diff, 2)
+
+
+def quote_options(data, base_total, gst_rate):
+    """[(label, carpet, price)] — Option 1 is the quote; others swap the carpet only."""
+    q = data.get("quote", {}) or {}
+    extra = [o for o in (q.get("carpetOptions") or []) if num(o.get("rate")) > 0]
+    carpet = carpet_line(data.get("line_items", []))
+    if not extra or not carpet or num(carpet.get("qty")) <= 0:
+        return []
+    first = str(q.get("supplyInstall") or "").strip() or str(carpet.get("description") or "").strip() or "Carpet as quoted"
+    out = [("Option 1", first, base_total)]
+    for i, o in enumerate(extra[:3]):
+        out.append((f"Option {i + 2}", str(o.get("description") or "").strip() or "Alternative carpet",
+                    option_total(base_total, carpet, o.get("rate"), gst_rate)))
+    return out
+
+
+def draw_options(f, opts):
     if not opts:
         return
     c = f.c
-    f.section("Carpet options")
-    desc_w = CW - 70 * mm
-    for label, desc, price in opts:
-        lines = simpleSplit(desc or "-", FONT, 9.5, desc_w) or ["-"]
+    f.section("Carpet options  (prices include GST)")
+    desc_w = CW - 75 * mm
+    for idx, (label, desc, price) in enumerate(opts):
+        lines = simpleSplit(desc, FONT, 9.5, desc_w) or ["-"]
         row_h = max(8.5 * mm, (len(lines) * 4.6 + 4) * mm)
         f.ensure(row_h + 2 * mm)
-        c.setFillColor(SOFT)
-        c.setStrokeColor(LINE)
-        c.setLineWidth(0.5)
+        c.setFillColor(colors.HexColor("#fff7ed") if idx == 0 else SOFT)
+        c.setStrokeColor(ORANGE if idx == 0 else LINE)
+        c.setLineWidth(0.6 if idx == 0 else 0.5)
         c.roundRect(LM, f.y - row_h, CW, row_h, 1.5 * mm, fill=1, stroke=1)
         ty = f.y - 5.6 * mm
         c.setFont(BOLD, 9.5)
         c.setFillColor(DARK)
-        c.drawString(LM + 4 * mm, ty, label or "Option")
+        c.drawString(LM + 4 * mm, ty, label)
         c.setFont(FONT, 9.5)
         c.setFillColor(TEXT)
         for ln in lines:
-            c.drawString(LM + 32 * mm, ty, ln)
+            c.drawString(LM + 28 * mm, ty, ln)
             ty -= 4.6 * mm
+        if idx == 0:
+            c.setFont(ITAL, 8)
+            c.setFillColor(MUTED)
+            c.drawRightString(RM - 36 * mm, f.y - 5.6 * mm, "as quoted")
         c.setFont(BOLD, 11)
         c.setFillColor(DARK)
         c.drawRightString(RM - 4 * mm, f.y - 5.8 * mm, money(price))
         f.y -= row_h + 2.5 * mm
     c.setFont(ITAL, 8)
     c.setFillColor(MUTED)
-    c.drawString(LM, f.y - 1 * mm, "Options are shown for comparison. The quote total below is for the scope of work described above.")
+    c.drawString(LM, f.y - 1 * mm, "Each option includes the same underlay, installation and other items above; only the carpet differs. "
+                                   "Totals below are for Option 1.")
     f.y -= 7 * mm
 
 
@@ -127,7 +155,7 @@ def draw_prepared_by(f, data, top):
     c.drawString(LM, top - 14 * mm, "Carpet World Hallam")
 
 
-def draw_acceptance(f):
+def draw_acceptance(f, with_options=False):
     c = f.c
     box_h = 18 * mm
     f.ensure(box_h)
@@ -141,7 +169,9 @@ def draw_acceptance(f):
     c.drawString(LM + 3.5 * mm, top - 5.5 * mm, "ACCEPTANCE")
     c.setFont(FONT, 8)
     c.setFillColor(TEXT)
-    c.drawString(LM + 30 * mm, top - 5.5 * mm, "I accept this quotation, its scope of work and payment terms.")
+    c.drawString(LM + 30 * mm, top - 5.5 * mm,
+                 "I accept Option ______ of this quotation, its scope of work and payment terms." if with_options
+                 else "I accept this quotation, its scope of work and payment terms.")
     ly = top - 13.5 * mm
     col_w = (CW - 7 * mm) / 3
     for i, label in enumerate(("Name", "Signature", "Date")):
@@ -177,10 +207,10 @@ def draw_quote(c, data):
         f.section("Scope of work")
         f.paragraphs(blocks)
 
-    if not simple:
-        draw_options(f, data)
-
     net, gst, total, rate = totals(data)
+    opts = quote_options(data, total, rate)
+    draw_options(f, opts)
+
     f.ensure(28 * mm)
     draw_prepared_by(f, data, f.y)
     f.totals([
@@ -193,7 +223,7 @@ def draw_quote(c, data):
     if terms:
         f.boxed("Payment terms" if simple else "Payment terms  ·  C.O.D.", [(terms, False)])
 
-    draw_acceptance(f)
+    draw_acceptance(f, with_options=bool(opts))
     c.showPage()
     c.save()
 

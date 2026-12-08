@@ -46,3 +46,24 @@ export async function openPdf(url: string, body: unknown = {}): Promise<void> {
     throw e;
   }
 }
+
+// ── Carpet options ───────────────────────────────────────────────────────────
+// Option 1 is the quote itself (Cost & Sell). Other options swap only the
+// carpet: same quantity, different sell rate; everything else stays the same.
+// Keep in step with carpet_line()/option_total() in Backened/src/utils/generate_quote.py.
+
+export interface CostLine { description?: string; type?: string; qty: number | string; unitSell: number | string; isHeader?: boolean; }
+
+const num = (v: unknown) => parseFloat(String(v ?? "")) || 0;
+
+/** The Cost & Sell carpet line: first material line mentioning "carpet", else the first material line. */
+export function findCarpetLine<T extends CostLine>(items: T[]): T | null {
+  const rows = items.filter(li => !li.isHeader && (li.type ?? "M") !== "L" && (li.type ?? "M") !== "O");
+  return rows.find(li => /carpet/i.test(li.description ?? "")) ?? rows[0] ?? null;
+}
+
+/** Full price (inc GST) of an option whose carpet sells at `rate` (ex GST, per Cost & Sell unit). */
+export function optionTotal(baseTotal: number, carpet: CostLine, rate: number, gstPct: number): number {
+  const diff = (num(rate) - num(carpet.unitSell)) * num(carpet.qty) * (1 + gstPct / 100);
+  return Math.round((baseTotal + diff) * 100) / 100;
+}

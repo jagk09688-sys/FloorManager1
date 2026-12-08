@@ -1,18 +1,18 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { COMPANY, openPdf } from "@/lib/documents";
+import { COMPANY, openPdf, findCarpetLine, optionTotal } from "@/lib/documents";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const fmt = (n: number) => (n ?? 0).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nv = (v: number | string) => parseFloat(String(v) || "0") || 0;
 
-interface LineItem { description: string; qty: number|string; unitSell: number|string; sellTax: number|string; isHeader: boolean; }
+interface LineItem { description: string; type?: string; qty: number|string; unitSell: number|string; sellTax: number|string; isHeader: boolean; }
+// An extra option (Option 2, 3, 4): another carpet at a different sell rate.
+// Option 1 is always the quote itself, taken from Cost & Sell.
 interface CarpetOption {
-  label: string;
   description: string;
-  qty: number;
-  unitSell: number;
+  rate: number;   // carpet sell rate, ex GST, per Cost & Sell unit
 }
 interface Job {
   id: number; title: string; gstRate?: number; description?: string;
@@ -37,7 +37,7 @@ const OLD_PLACEHOLDERS = [
   "Premium carpet — high durability", "Classic carpet — good value",
   "Budget carpet — cost-effective", "Luxury carpet — premium finish",
 ];
-const MAX_OPTIONS = 4;
+const MAX_EXTRA_OPTIONS = 3;   // Options 2–4
 
 // ── Simple quote (free text + one total, like the Carpet World quote) ──
 type QuoteMode = "detailed" | "simple";
@@ -51,19 +51,17 @@ CUSTOM MADE BLINDS AND SHUTTERS ALSO AVAILABLE
 
 This quote is valid for 90 days.`;
 
-// Carpet options are only added when a customer asks for choices.
-// Each option has one price (qty is kept at 1). Older quotes stored qty × unit
-// price; fold that into the single price so the total stays the same.
+// Extra carpet options are only added when a customer asks for choices.
+// Quotes saved before options used a carpet rate keep their description only.
 function normalizeCarpetOptions(value: unknown): CarpetOption[] {
   if (!Array.isArray(value)) return [];
   return value
-    .map((opt: Partial<Record<keyof CarpetOption, unknown>> | null) => ({
+    .map((opt: { description?: unknown; rate?: unknown } | null) => ({
       description: String(opt?.description ?? "").trim(),
-      price: Math.round((Number(opt?.qty ?? 1) || 1) * (Number(opt?.unitSell ?? 0) || 0) * 100) / 100,
+      rate: Number(opt?.rate ?? 0) || 0,
     }))
-    .filter(o => o.price > 0 || (o.description && !OLD_PLACEHOLDERS.includes(o.description)))
-    .slice(0, MAX_OPTIONS)
-    .map((o, i) => ({ label: `Option ${i + 1}`, description: o.description, qty: 1, unitSell: o.price }));
+    .filter(o => o.rate > 0 || (o.description && !OLD_PLACEHOLDERS.includes(o.description)))
+    .slice(0, MAX_EXTRA_OPTIONS);
 }
 
 export default function QuotePage() {
@@ -100,11 +98,10 @@ export default function QuotePage() {
     setTimeout(() => setToast(null), 3000);
   }, []);
 
-  const relabel = (opts: CarpetOption[]) => opts.map((o, i) => ({ ...o, label: `Option ${i + 1}` }));
-  const addCarpetOption = () => setQuoteFields(f => f.carpetOptions.length >= MAX_OPTIONS ? f
-    : { ...f, carpetOptions: relabel([...f.carpetOptions, { label: "", description: "", qty: 1, unitSell: 0 }]) });
+  const addCarpetOption = () => setQuoteFields(f => f.carpetOptions.length >= MAX_EXTRA_OPTIONS ? f
+    : { ...f, carpetOptions: [...f.carpetOptions, { description: "", rate: 0 }] });
   const removeCarpetOption = (index: number) =>
-    setQuoteFields(f => ({ ...f, carpetOptions: relabel(f.carpetOptions.filter((_, i) => i !== index)) }));
+    setQuoteFields(f => ({ ...f, carpetOptions: f.carpetOptions.filter((_, i) => i !== index) }));
 
   const setCarpetOption = (index: number, updates: Partial<CarpetOption>) => {
     setQuoteFields(f => {
@@ -157,6 +154,9 @@ export default function QuotePage() {
   const grossSell = isSimple ? simpleNet : costSellNet;
   const gstAmt = isSimple ? Math.round((simpleTotal - simpleNet) * 100) / 100 : costSellNet * (gstRate / 100);
   const total = isSimple ? simpleTotal : grossSell + gstAmt;
+  // Option 1 = this quote. Other options swap the carpet line's sell rate only.
+  const carpetLine = findCarpetLine(items);
+  const carpetQty = carpetLine ? nv(carpetLine.qty) : 0;
 
   const saveQuote = async (): Promise<boolean> => {
     if (!jobId) return false;
@@ -242,6 +242,76 @@ export default function QuotePage() {
     </>
   );
 
+  const optionsCard = quoteFields.carpetOptions.length === 0 ? (
+    <button type="button" className="link-btn add-opt" onClick={addCarpetOption}>
+      + Add carpet options (only if the customer asks for other carpets)
+    </button>
+  ) : (
+    <div className="items-card">
+      <div className="items-heading">
+        <div className="items-title">Carpet options</div>
+        <div className="items-subtitle">
+          Only the carpet changes. Underlay, labour and other Cost &amp; Sell lines stay the same, so each option&apos;s full price is worked out for you.
+        </div>
+      </div>
+      {!carpetLine || carpetQty <= 0 ? (
+        <div className="items-empty">Add the carpet line (with its quantity) in Cost &amp; Sell first, then options can be priced.</div>
+      ) : (
+      <>
+      <div className="items-basis">
+        Based on Cost &amp; Sell line <strong>{carpetLine.description || "Carpet"}</strong>: {carpetQty} × ${fmt(nv(carpetLine.unitSell))} (ex GST)
+      </div>
+      <table className="items-table">
+        <thead>
+          <tr>
+            <th style={{ width: 80 }}>Option</th>
+            <th>Carpet</th>
+            <th style={{ width: 150 }}>Carpet sell rate (ex GST)</th>
+            <th style={{ width: 140 }}>Full price (inc GST)</th>
+            <th style={{ width: 36 }}></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="opt-base">
+            <td>Option 1</td>
+            <td>{quoteFields.supplyInstall || carpetLine.description || "Carpet as quoted"} <span className="opt-tag">quoted</span></td>
+            <td className="mono-cell">${fmt(nv(carpetLine.unitSell))}</td>
+            <td className="mono-cell"><strong>${fmt(total)}</strong></td>
+            <td></td>
+          </tr>
+          {quoteFields.carpetOptions.map((opt, idx) => (
+            <tr key={idx}>
+              <td>Option {idx + 2}</td>
+              <td>
+                <input className="options-input" value={opt.description}
+                  onChange={e => setCarpetOption(idx, { description: e.target.value })}
+                  placeholder="e.g. Godfrey Hirst Riviera — Pebble" aria-label={`Option ${idx + 2} carpet`} />
+              </td>
+              <td>
+                <input className="options-input mono" type="number" min="0" step="0.01"
+                  value={opt.rate || ""} placeholder="0.00" aria-label={`Option ${idx + 2} carpet sell rate`}
+                  onChange={e => setCarpetOption(idx, { rate: Number(e.target.value) || 0 })} />
+              </td>
+              <td className="mono-cell">{opt.rate > 0 ? <strong>${fmt(optionTotal(total, carpetLine, opt.rate, gstRate))}</strong> : <span className="muted">enter rate</span>}</td>
+              <td>
+                <button type="button" className="opt-del" onClick={() => removeCarpetOption(idx)}
+                  aria-label={`Remove option ${idx + 2}`} title="Remove option">✕</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      </>
+      )}
+      <div className="items-note">
+        {quoteFields.carpetOptions.length < MAX_EXTRA_OPTIONS && (
+          <button type="button" className="link-btn" onClick={addCarpetOption}>+ Add another carpet</button>
+        )}
+        <span style={{ marginLeft: 10 }}>Options without a rate are left off the quote. The quote total stays Option 1.</span>
+      </div>
+    </div>
+  );
+
   return (
     <div className="page">
       {toast && <div className={`toast ${toast.ok ? "toast-ok" : "toast-err"}`}>{toast.ok ? "✓" : "✕"} {toast.msg}</div>}
@@ -308,7 +378,7 @@ export default function QuotePage() {
           ))}
         </div>
         <span className="mode-hint">
-          {isSimple ? "Enter carpet, underlay, area and one total. GST is worked out for you." : "Enter carpet, underlay and area. Totals come from Cost & Sell."}
+          {isSimple ? "Enter carpet, underlay, area and one total. GST is worked out for you." : "Enter carpet, underlay and area. The total (Option 1) comes from Cost & Sell."}
         </span>
       </div>
 
@@ -403,6 +473,8 @@ export default function QuotePage() {
                 </table>
               </div>
 
+              {optionsCard}
+
               <div className="simple-signoff">
                 <input className="signoff-inp" value={quoteFields.preparedBy}
                   onChange={e => setQuoteFields(f => ({ ...f, preparedBy: e.target.value }))}
@@ -437,66 +509,7 @@ export default function QuotePage() {
             </div>
           </div>
 
-          {/* ── Carpet options: only when the customer asks for choices ── */}
-          {quoteFields.carpetOptions.length === 0 ? (
-            <button type="button" className="link-btn add-opt" onClick={addCarpetOption}>
-              + Add carpet options (only if the customer asks for choices)
-            </button>
-          ) : (
-          <div className="items-card">
-            <div className="items-heading">
-              <div className="items-title">Carpet options</div>
-              <div className="items-subtitle">Each option shows one price on the quote — no quantities or unit prices.</div>
-            </div>
-            <table className="items-table">
-              <thead>
-                <tr>
-                  <th>Option</th>
-                  <th>Description</th>
-                  <th style={{ width: 150 }}>Price</th>
-                  <th style={{ width: 40 }}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {quoteFields.carpetOptions.map((opt, idx) => (
-                  <tr key={idx}>
-                    <td>{opt.label}</td>
-                    <td>
-                      <input
-                        className="options-input"
-                        value={opt.description}
-                        onChange={e => setCarpetOption(idx, { description: e.target.value })}
-                        placeholder="e.g. Godfrey Hirst Riviera with 10mm underlay"
-                      />
-                    </td>
-                    <td>
-                      <input
-                        className="options-input mono"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        value={opt.unitSell || ""}
-                        placeholder="0.00"
-                        aria-label={`${opt.label} price`}
-                        onChange={e => setCarpetOption(idx, { qty: 1, unitSell: Number(e.target.value) || 0 })}
-                      />
-                    </td>
-                    <td>
-                      <button type="button" className="opt-del" onClick={() => removeCarpetOption(idx)}
-                        aria-label={`Remove ${opt.label}`} title="Remove option">✕</button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="items-note">
-              {quoteFields.carpetOptions.length < MAX_OPTIONS && (
-                <button type="button" className="link-btn" onClick={addCarpetOption}>+ Add another option</button>
-              )}
-              <span style={{ marginLeft: 10 }}>Options without a price are left off the quote.</span>
-            </div>
-          </div>
-          )}
+          {optionsCard}
 
           {/* ── C.O.D. ── */}
           <div className="cod-box">C.O.D.</div>
@@ -657,6 +670,11 @@ export default function QuotePage() {
       .items-empty { color:#6b7280;font-size:12.5px;line-height:1.7; }
       .items-note { color:#475569;font-size:12px;margin-top:8px; }
       .add-opt { display:block;margin:0 0 16px;font-size:13px; }
+      .items-basis { font-size:12px;color:#4b5563;margin-bottom:8px; }
+      .opt-base td { background:#fff7ed; }
+      .opt-tag { font-size:10.5px;font-weight:700;color:#c2410c;background:#ffedd5;border-radius:4px;padding:1px 6px;margin-left:6px; }
+      .mono-cell { font-family:'DM Mono',monospace;text-align:right; }
+      .muted { color:#9ca3af;font-family:'DM Sans',sans-serif; }
       .opt-del { background:none;border:none;color:#9ca3af;cursor:pointer;font-size:14px;padding:4px 6px;border-radius:5px; }
       .opt-del:hover { color:#dc2626;background:#fef2f2; }
       .options-input { width:100%;border:1px solid #e5e7eb;border-radius:6px;padding:7px 9px;font-size:12.5px;font-family:'DM Sans',sans-serif;color:#111827;outline:none;background:#fff; }

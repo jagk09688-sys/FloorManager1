@@ -409,7 +409,11 @@ export default function CostSellPage() {
         <div className="sum-card"><div className="sum-label">Gross Cost</div><div className="sum-val">${fmt(grossCost)}</div></div>
         <div className="sum-card"><div className="sum-label">Gross Sell (ex GST)</div><div className="sum-val blue">${fmt(grossSell)}</div></div>
         <div className="sum-card"><div className="sum-label">GST ({gstRate}%)</div><div className="sum-val">${fmt(gstAmt)}</div></div>
-        <div className="sum-card"><div className="sum-label">Total inc. GST</div><div className="sum-val">${fmt(grossSell+gstAmt)}</div></div>
+        <div className="sum-card" title="This is the quote total (Option 1). Other carpet options on the Quote tab only change the carpet line.">
+          <div className="sum-label">Final price inc. GST</div>
+          <div className="sum-val">${fmt(grossSell+gstAmt)}</div>
+          <div style={{ fontSize: 10.5, color: "#c2410c", fontWeight: 600, marginTop: 2 }}>Quote total · Option 1</div>
+        </div>
         <div className="sum-card">
           <div className="sum-label">Margin</div>
           <div className="sum-val" style={{color:margin>=0?"#16a34a":"#dc2626"}}>${fmt(margin)} <span className="sum-pct">({marginPct}%)</span></div>
