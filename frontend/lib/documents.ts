@@ -82,3 +82,34 @@ export function optionSellRate(carpet: CostLine, opt: { cost?: number; rate?: nu
   const cost = num(opt.cost);
   return cost > 0 ? Math.round(cost * carpetMarkup(carpet) * 100) / 100 : num(opt.rate);
 }
+
+// ── Quote prices (one place, so Quote, Billing and the PDF agree) ────────────
+export interface QuoteOption { label: string; name: string; total: number; }
+interface SavedQuote { mode?: string; simpleTotal?: unknown; supplyInstall?: unknown; carpetOptions?: unknown; }
+
+/** Parse the quote data saved in job.description ({} if missing or not JSON). */
+export function parseQuote(description?: string | null): SavedQuote {
+  try { const q = JSON.parse(description || "{}"); return q && typeof q === "object" ? q : {}; } catch { return {}; }
+}
+
+/**
+ * The quote total (Option 1) and every priced carpet option, numbered the same
+ * way as the quote PDF: Option 1 = the quote, then options that have a price.
+ * Mirrors quote_options() in Backened/src/utils/generate_quote.py.
+ */
+export function quotePrices(q: SavedQuote, items: CostLine[], gstPct: number): { base: number; options: QuoteOption[] } {
+  const net = items.filter(li => !li.isHeader).reduce((s, li) => s + num(li.qty) * num(li.unitSell), 0);
+  const base = Math.round((q.mode === "simple" ? num(q.simpleTotal) : net * (1 + gstPct / 100)) * 100) / 100;
+  const carpet = findCarpetLine(items);
+  const first = { label: "Option 1", name: String(q.supplyInstall || carpet?.description || "Carpet as quoted"), total: base };
+  if (!carpet || num(carpet.qty) <= 0 || !Array.isArray(q.carpetOptions)) return { base, options: [first] };
+  const extra = (q.carpetOptions as { description?: string; cost?: number; rate?: number }[])
+    .slice(0, 3)
+    .filter(o => optionSellRate(carpet, o) > 0)
+    .map((o, i) => ({
+      label: `Option ${i + 2}`,
+      name: String(o.description || "Alternative carpet"),
+      total: optionTotal(base, carpet, optionSellRate(carpet, o), gstPct),
+    }));
+  return { base, options: [first, ...extra] };
+}

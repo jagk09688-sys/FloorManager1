@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { COMPANY, openPdf, findCarpetLine, optionTotal, optionSellRate } from "@/lib/documents";
+import { COMPANY, openPdf, findCarpetLine, parseQuote, quotePrices } from "@/lib/documents";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const fmt = (n: number) => (n ?? 0).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -125,11 +125,15 @@ export default function QuotePage() {
           }
         } catch { /* plain text fallback — leave defaults */ }
         setLoading(false);
-        setEmail({
-          to: jd.customer?.email ?? jd.contactEmail ?? "",
-          subject: `Quote Q-${String(jd.id).padStart(5, "0")} — Flooring Junction`,
-          body: `Dear ${jd.customer?.name ?? ""},\n\nPlease find your quote attached.\n\nThank you for considering Flooring Junction.\n\nKind regards,\nKamal Hira\nFlooring Junction`,
-        });
+        {
+          const saved = parseQuote(jd.description) as { preparedBy?: string };
+          const signer = saved.preparedBy || "Kamal Hira";
+          setEmail({
+            to: jd.customer?.email ?? jd.contactEmail ?? "",
+            subject: `Quote ${jd.leadNumber || jd.id} — Carpet World Hallam`,
+            body: `Dear ${jd.customer?.name ?? jd.contactName ?? "Customer"},\n\nPlease find your quote attached.\n\nThank you for considering Carpet World Hallam.\n\nKind regards,\n${signer}\nCarpet World Hallam\n${COMPANY.phone}`,
+          });
+        }
       })
       .catch(() => setLoading(false));
   }, [jobId]);
@@ -149,12 +153,23 @@ export default function QuotePage() {
   const carpetLine = findCarpetLine(items);
   const carpetQty = carpetLine ? nv(carpetLine.qty) : 0;
 
+  // Carpet options are edited on Cost & Sell, so keep the latest saved ones
+  // (they may have changed in another tab since this page loaded).
   const saveQuote = async (): Promise<boolean> => {
     if (!jobId) return false;
+    let carpetOptions = quoteFields.carpetOptions;
+    try {
+      const jr = await fetch(`${API}/jobs/${jobId}`);
+      if (jr.ok) {
+        const latest = parseQuote(((await jr.json()) as Job).description);
+        if (Array.isArray(latest.carpetOptions)) carpetOptions = normalizeCarpetOptions(latest.carpetOptions);
+      }
+    } catch { /* keep what we have */ }
     const res = await fetch(`${API}/jobs/${jobId}`, {
       method: "PUT", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ description: JSON.stringify({ ...quoteFields, paymentTerms }) }),
+      body: JSON.stringify({ description: JSON.stringify({ ...quoteFields, carpetOptions, paymentTerms }) }),
     });
+    if (res.ok) setQuoteFields(f => ({ ...f, carpetOptions }));
     return res.ok;
   };
 
@@ -202,7 +217,7 @@ export default function QuotePage() {
   if (loading) return <div className="loading">Loading…</div>;
   if (!job) return <div className="loading" style={{ color: "#dc2626" }}>Job not found.</div>;
 
-  const qNum = `Q-${String(job.id).padStart(5, "0")}`;
+  const qNum = String(job.leadNumber || job.id);   // same number as the PDF
   const today = new Date().toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
   const siteAddr = [job.siteStreet, job.siteTown].filter(Boolean).join(", ");
   const clientName = job.customer?.name ?? job.contactName ?? "—";
@@ -236,10 +251,8 @@ export default function QuotePage() {
   // Customer-safe: names and full prices only. Options (supplier cost + 30%)
   // are entered on Cost & Sell so costs never appear on this screen.
   const pricedOptions = carpetLine && carpetQty > 0
-    ? quoteFields.carpetOptions.filter(o => optionSellRate(carpetLine, o) > 0).map((o, i) => ({
-        label: `Option ${i + 2}`, name: o.description || "Alternative carpet",
-        price: optionTotal(total, carpetLine, optionSellRate(carpetLine, o), gstRate),
-      }))
+    ? quotePrices({ ...quoteFields }, items, gstRate).options.slice(1)
+        .map(o => ({ label: o.label, name: o.name, price: o.total }))
     : [];
   const optionsCard = (
     <div className="items-card">

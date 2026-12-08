@@ -61,6 +61,8 @@ export default function CostSellPage() {
     const [showTemplate, setShowTemplate] = useState(false);
   const [options, setOptions] = useState<CarpetOption[]>([]);
   const [optionsDirty, setOptionsDirty] = useState(false);
+  // Simple quotes use a total typed on the Quote tab; that total is Option 1
+  const [typedQuoteTotal, setTypedQuoteTotal] = useState<number | null>(null);
 
   // Product catalogue lookup
   const [prodModal,   setProdModal]   = useState(false);
@@ -83,6 +85,8 @@ export default function CostSellPage() {
       setJob(jd); setGstRate(jd.gstRate ?? 10);
       try {
         const q = JSON.parse(jd.description || "{}");
+        const typed = Number(q?.simpleTotal) || 0;
+        setTypedQuoteTotal(q?.mode === "simple" && typed > 0 ? Math.round(typed * 100) / 100 : null);
         setOptions(Array.isArray(q?.carpetOptions)
           ? q.carpetOptions.slice(0, MAX_EXTRA_OPTIONS).map((o: { description?: unknown; rate?: unknown; cost?: unknown }) => ({
               description: String(o?.description ?? ""),
@@ -266,7 +270,7 @@ export default function CostSellPage() {
     if (!dirty) return;
     const t = setTimeout(() => saveRef.current(), 2000);
     return () => clearTimeout(t);
-  }, [dirty, items, gstRate]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dirty, items, gstRate]);
 
   if(loading) return <div className="loading">Loading…</div>;
   if(!job) return <div className="loading" style={{color:"#dc2626"}}>Job not found.</div>;
@@ -542,12 +546,13 @@ export default function CostSellPage() {
       {/* Carpet options: only the carpet price changes */}
       {(() => {
         const carpet = findCarpetLine(items);
-        const base = grossSell + gstAmt;
+        const base = typedQuoteTotal ?? grossSell + gstAmt;   // Option 1 = the quote total
         const qty = carpet ? n(carpet.qty) : 0;
+        const baseMargin = base / (1 + gstRate / 100) - grossCost;   // margin in the quote total
         // Same markup as the carpet line already in the final price
         const optSell = (o: CarpetOption) => (carpet ? optionSellRate(carpet, o) : 0);
         const optMargin = (o: CarpetOption) => !carpet || !(o.cost && o.cost > 0) ? null
-          : margin + ((optSell(o) - n(carpet.unitSell)) - (o.cost - n(carpet.unitCost))) * qty;
+          : baseMargin + ((optSell(o) - n(carpet.unitSell)) - (o.cost - n(carpet.unitCost))) * qty;
         const pct = (m: number, total: number) => { const ex = total / (1 + gstRate / 100); return ex > 0 ? ` (${((m / ex) * 100).toFixed(1)}%)` : ""; };
         return (
           <div className="opt-card">
@@ -570,19 +575,21 @@ export default function CostSellPage() {
                 <tbody>
                   <tr className="opt-base">
                     <td><b>Option 1</b></td>
-                    <td>{carpet.description || "Carpet"} <span className="opt-tag">from Cost &amp; Sell · qty {qty}</span></td>
+                    <td>{carpet.description || "Carpet"} <span className="opt-tag">{typedQuoteTotal !== null ? "total typed on Quote tab" : "from Cost & Sell"} · qty {qty}</span></td>
                     <td className="mono">${fmt(n(carpet.unitCost))}</td>
                     <td className="mono" style={{textAlign:"right"}}><b>${fmt(base)}</b></td>
-                    <td className="mono" style={{textAlign:"right",color:margin>=0?"#16a34a":"#dc2626"}}>${fmt(margin)}{pct(margin, base)}</td>
+                    <td className="mono" style={{textAlign:"right",color:baseMargin>=0?"#16a34a":"#dc2626"}}>${fmt(baseMargin)}{pct(baseMargin, base)}</td>
                     <td></td>
                   </tr>
                   {options.map((o, i) => {
                     const sell = optSell(o);
                     const total = sell > 0 ? optionTotal(base, carpet, sell, gstRate) : null;
                     const m = total !== null ? optMargin(o) : null;
+                    // Numbered like the quote: only priced options get a number
+                    const num = options.slice(0, i + 1).filter(x => optSell(x) > 0).length + 1;
                     return (
                       <tr key={i}>
-                        <td><b>Option {i + 2}</b></td>
+                        <td><b>{total !== null ? `Option ${num}` : "New"}</b></td>
                         <td><input className="inp-cell" style={{width:"100%"}} value={o.description} placeholder="Carpet name / colour" onChange={e=>setOption(i,{description:e.target.value})}/></td>
                         <td><input className="inp-cell mono" type="number" min="0" step="0.01" style={{width:104}} value={o.cost || ""} placeholder="0.00" aria-label={`Option ${i + 2} supplier cost`} onChange={e=>setOptionCost(i, Number(e.target.value)||0)}/></td>
                         <td className="mono" style={{textAlign:"right"}}>{total !== null ? <b>${fmt(total)}</b> : <span style={{color:"#9ca3af"}}>enter cost</span>}</td>

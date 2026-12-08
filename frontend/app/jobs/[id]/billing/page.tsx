@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
+import { parseQuote, quotePrices, type CostLine, type QuoteOption } from "@/lib/documents";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const fmt  = (n: number) => `$${(n ?? 0).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -16,7 +17,7 @@ interface Invoice {
 }
 interface Job {
   id: number; title: string; status: string; jobRef?: string;
-  costPrice?: number; sellPrice?: number; finalQuote?: number; gstRate?: number;
+  costPrice?: number; sellPrice?: number; finalQuote?: number; gstRate?: number; description?: string;
   customer?: { name?: string; email?: string; phone?: string; };
   customerName?: string;
   siteStreet?: string; siteTown?: string; siteState?: string; siteZip?: string;
@@ -34,6 +35,7 @@ export default function BillingPage() {
   const jobId  = params?.id as string;
 
   const [job,      setJob]      = useState<Job | null>(null);
+  const [quoteOpts, setQuoteOpts] = useState<QuoteOption[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading,  setLoading]  = useState(true);
   const [saving,   setSaving]   = useState(false);
@@ -57,12 +59,16 @@ export default function BillingPage() {
 
   const load = useCallback(async () => {
     try {
-      const [jr, br] = await Promise.all([
+      const [jr, br, lr] = await Promise.all([
         fetch(`${API}/jobs/${jobId}`),
         fetch(`${API}/billing/jobs/${jobId}/invoices`),
+        fetch(`${API}/jobs/${jobId}/line-items`),
       ]);
       const jd: Job = await jr.json();
       setJob(jd);
+      // Quote total (Option 1) and any carpet options, priced as on the quote
+      const lines: CostLine[] = lr.ok ? await lr.json() : [];
+      setQuoteOpts(quotePrices(parseQuote(jd.description), Array.isArray(lines) ? lines : [], jd.gstRate ?? 10).options);
       setJobRef(jd.jobRef ?? "");
       if (br.ok) {
         const bd = await br.json();
@@ -105,9 +111,16 @@ export default function BillingPage() {
 
   // Open new invoice form and pre-fill amount from job's final quote
   const openNewInvoice = () => {
-    const prefill = String(job?.finalQuote || job?.sellPrice || "");
-    setNewInv(p => ({ ...p, grossAmount: p.grossAmount || prefill }));
+    const quoted = quoteOpts[0]?.total || job?.finalQuote || job?.sellPrice || 0;
+    setNewInv(p => ({ ...p, grossAmount: p.grossAmount || (quoted ? quoted.toFixed(2) : "") }));
     setShowForm(true);
+  };
+
+  // Fill the amount from the option the customer accepted (and say which in the notes)
+  const fillFromOption = (o: QuoteOption, pct = 100) => {
+    const amount = Math.round(o.total * pct) / 100;
+    const what = quoteOpts.length > 1 ? `${o.label}: ${o.name}` : "Quote";
+    setNewInv(p => ({ ...p, grossAmount: amount.toFixed(2), notes: pct < 100 ? `${pct}% deposit — ${what}` : quoteOpts.length > 1 ? what : p.notes }));
   };
 
   // ── Record payment ────────────────────────────────────────────────────────
@@ -237,10 +250,29 @@ export default function BillingPage() {
       {showForm && (
         <div style={styles.formBox}>
           <div style={styles.formTitle}>New Invoice for Job #{job.id}</div>
+          {quoteOpts[0]?.total > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center", marginBottom: 12, fontSize: 12 }}>
+              <span style={{ color: "#6b7280", fontWeight: 600 }}>Fill from quote (inc GST):</span>
+              {quoteOpts.map(o => (
+                <span key={o.label} style={{ display: "inline-flex", gap: 4 }}>
+                  <button type="button" onClick={() => fillFromOption(o)} title={o.name}
+                    style={{ padding: "4px 10px", fontSize: 12, borderRadius: 14, border: "1px solid #fdba74", background: "#fff7ed", color: "#9a3412", cursor: "pointer" }}>
+                    {quoteOpts.length > 1 ? `${o.label} ` : "Quote "}{fmt(o.total)}
+                  </button>
+                  {[30, 50].map(pct => (
+                    <button key={pct} type="button" onClick={() => fillFromOption(o, pct)} title={`${pct}% deposit of ${o.label}`}
+                      style={{ padding: "4px 8px", fontSize: 11.5, borderRadius: 14, border: "1px solid #e5e7eb", background: "#fff", color: "#374151", cursor: "pointer" }}>
+                      {pct}%
+                    </button>
+                  ))}
+                </span>
+              ))}
+            </div>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 12, marginBottom: 14 }}>
             {[
               { label: "Date",              key: "invoiceDate",  type: "date"   },
-              { label: "Gross Amount ($)",  key: "grossAmount",  type: "number" },
+              { label: "Amount inc GST ($)", key: "grossAmount", type: "number" },
               { label: "Credit ($)",        key: "credit",       type: "number" },
               { label: "Retention ($)",     key: "retention",    type: "number" },
             ].map(f => (
@@ -282,7 +314,7 @@ export default function BillingPage() {
               </tr>
             </thead>
             <tbody>
-              {invoices.map((inv, idx) => {
+              {invoices.map((inv) => {
                 const invPaid = (inv.payments ?? []).reduce((s, p) => s + p.amount, 0);
                 const invBal  = (inv.totalAmount ?? 0) - invPaid;
                 const sc = STATUS[inv.status] ?? STATUS.unpaid;
