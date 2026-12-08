@@ -31,12 +31,13 @@ Payment can be made with CASH, CHEQUE or CREDIT CARD. Alternatively, payment can
 ELECTRONIC TRANSFER [please put job name or number as reference].
 BSB 063 237, ACCOUNT NO. 1048 7235`;
 
-const DEFAULT_CARPET_OPTIONS: CarpetOption[] = [
-  { label: "Option 1", description: "Premium carpet — high durability", qty: 1, unitSell: 0 },
-  { label: "Option 2", description: "Classic carpet — good value", qty: 1, unitSell: 0 },
-  { label: "Option 3", description: "Budget carpet — cost-effective", qty: 1, unitSell: 0 },
-  { label: "Option 4", description: "Luxury carpet — premium finish", qty: 1, unitSell: 0 },
+// Old quotes were saved with these four placeholder rows; they're dropped
+// unless staff gave them a price.
+const OLD_PLACEHOLDERS = [
+  "Premium carpet — high durability", "Classic carpet — good value",
+  "Budget carpet — cost-effective", "Luxury carpet — premium finish",
 ];
+const MAX_OPTIONS = 4;
 
 // ── Simple quote (free text + one total, like the Carpet World quote) ──
 type QuoteMode = "detailed" | "simple";
@@ -50,18 +51,19 @@ CUSTOM MADE BLINDS AND SHUTTERS ALSO AVAILABLE
 
 This quote is valid for 90 days.`;
 
+// Carpet options are only added when a customer asks for choices.
 // Each option has one price (qty is kept at 1). Older quotes stored qty × unit
 // price; fold that into the single price so the total stays the same.
 function normalizeCarpetOptions(value: unknown): CarpetOption[] {
-  if (!Array.isArray(value)) return DEFAULT_CARPET_OPTIONS;
-  const options = value.slice(0, 4).map((opt: Partial<Record<keyof CarpetOption, unknown>> | null, i) => ({
-    label: String(opt?.label || `Option ${i + 1}`),
-    description: String(opt?.description ?? DEFAULT_CARPET_OPTIONS[i].description),
-    qty: 1,
-    unitSell: Math.round((Number(opt?.qty ?? 1) || 1) * (Number(opt?.unitSell ?? 0) || 0) * 100) / 100,
-  }));
-  while (options.length < 4) options.push(DEFAULT_CARPET_OPTIONS[options.length]);
-  return options;
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((opt: Partial<Record<keyof CarpetOption, unknown>> | null) => ({
+      description: String(opt?.description ?? "").trim(),
+      price: Math.round((Number(opt?.qty ?? 1) || 1) * (Number(opt?.unitSell ?? 0) || 0) * 100) / 100,
+    }))
+    .filter(o => o.price > 0 || (o.description && !OLD_PLACEHOLDERS.includes(o.description)))
+    .slice(0, MAX_OPTIONS)
+    .map((o, i) => ({ label: `Option ${i + 1}`, description: o.description, qty: 1, unitSell: o.price }));
 }
 
 export default function QuotePage() {
@@ -74,11 +76,12 @@ export default function QuotePage() {
   const [loading, setLoading] = useState(true);
   const [gstRate, setGstRate] = useState(10);
   const [quoteFields, setQuoteFields] = useState({
-    supplyInstall: "",
-    rooms: "",
+    supplyInstall: "",   // carpet name
+    underlay: "",
+    rooms: "",           // area
     inclusions: "TAKE UP AND DISPOSAL OF EXISTING CARPET.\nBASIC FURNITURE HANDLING.\nPlease remove all personal items from movable wardrobes, dressers and the like. Ensure that computers and stereos are disconnected and removed.",
     exclusions: "Any unforeseen floor preparation will be quoted separately.",
-    carpetOptions: DEFAULT_CARPET_OPTIONS,
+    carpetOptions: [] as CarpetOption[],
     mode: "detailed" as QuoteMode,
     simpleExclusions: DEFAULT_SIMPLE_EXCLUSIONS,
     simpleNotes: DEFAULT_SIMPLE_NOTES,
@@ -96,6 +99,12 @@ export default function QuotePage() {
     setToast({ msg, ok });
     setTimeout(() => setToast(null), 3000);
   }, []);
+
+  const relabel = (opts: CarpetOption[]) => opts.map((o, i) => ({ ...o, label: `Option ${i + 1}` }));
+  const addCarpetOption = () => setQuoteFields(f => f.carpetOptions.length >= MAX_OPTIONS ? f
+    : { ...f, carpetOptions: relabel([...f.carpetOptions, { label: "", description: "", qty: 1, unitSell: 0 }]) });
+  const removeCarpetOption = (index: number) =>
+    setQuoteFields(f => ({ ...f, carpetOptions: relabel(f.carpetOptions.filter((_, i) => i !== index)) }));
 
   const setCarpetOption = (index: number, updates: Partial<CarpetOption>) => {
     setQuoteFields(f => {
@@ -210,6 +219,29 @@ export default function QuotePage() {
   const clientPhone = job.customer?.phone ?? job.contactPhone ?? "";
   const clientState = [job.customer?.state, job.customer?.postcode].filter(Boolean).join(" ");
 
+  const carpetRows = (
+    <>
+      <div className="scope-row">
+        <div className="scope-field-label">CARPET :</div>
+        <input className="scope-inp" value={quoteFields.supplyInstall}
+          onChange={e => setQuoteFields(f => ({ ...f, supplyInstall: e.target.value }))}
+          placeholder="e.g. Godfrey Hirst Riviera — colour Driftwood" aria-label="Carpet" />
+      </div>
+      <div className="scope-row">
+        <div className="scope-field-label">UNDERLAY :</div>
+        <input className="scope-inp" value={quoteFields.underlay}
+          onChange={e => setQuoteFields(f => ({ ...f, underlay: e.target.value }))}
+          placeholder="e.g. 10mm Dunlop foam underlay" aria-label="Underlay" />
+      </div>
+      <div className="scope-row">
+        <div className="scope-field-label">AREA :</div>
+        <textarea className="scope-inp scope-ta" rows={2} value={quoteFields.rooms}
+          onChange={e => setQuoteFields(f => ({ ...f, rooms: e.target.value }))}
+          placeholder="e.g. 3 bedrooms, lounge, hallway" aria-label="Area" />
+      </div>
+    </>
+  );
+
   return (
     <div className="page">
       {toast && <div className={`toast ${toast.ok ? "toast-ok" : "toast-err"}`}>{toast.ok ? "✓" : "✕"} {toast.msg}</div>}
@@ -276,7 +308,7 @@ export default function QuotePage() {
           ))}
         </div>
         <span className="mode-hint">
-          {isSimple ? "Type the scope and one total. Net and GST are worked out for you." : "One price per carpet option (options without a price are left off). Totals come from Cost & Sell."}
+          {isSimple ? "Enter carpet, underlay, area and one total. GST is worked out for you." : "Enter carpet, underlay and area. Totals come from Cost & Sell."}
         </span>
       </div>
 
@@ -329,18 +361,7 @@ export default function QuotePage() {
           {isSimple && (
             <>
               <div className="scope-box">
-                <div className="scope-row">
-                  <div className="scope-field-label">TO SUPPLY AND INSTALL :</div>
-                  <textarea className="scope-inp scope-ta" rows={2} value={quoteFields.supplyInstall}
-                    onChange={e => setQuoteFields(f => ({ ...f, supplyInstall: e.target.value }))}
-                    placeholder="e.g. Long Grain 792 Ebony AND Monta Tak" />
-                </div>
-                <div className="scope-row">
-                  <div className="scope-field-label">TO :</div>
-                  <textarea className="scope-inp scope-ta" rows={2} value={quoteFields.rooms}
-                    onChange={e => setQuoteFields(f => ({ ...f, rooms: e.target.value }))}
-                    placeholder="e.g. Up stair Office Space" />
-                </div>
+                {carpetRows}
                 <div className="scope-row">
                   <div className="scope-field-label">THIS QUOTATION DOES NOT INCLUDE :</div>
                   <textarea className="scope-inp scope-ta" rows={4} value={quoteFields.simpleExclusions}
@@ -395,24 +416,7 @@ export default function QuotePage() {
           {!isSimple && (<>
           {/* ── Scope fields (structured, editable) ── */}
           <div className="scope-box">
-            <div className="scope-row">
-              <div className="scope-field-label">TO SUPPLY AND INSTALL :</div>
-              <input
-                className="scope-inp"
-                value={quoteFields.supplyInstall}
-                onChange={e => setQuoteFields(f => ({ ...f, supplyInstall: e.target.value }))}
-                placeholder="e.g. light breeze carpet with 10mm dunlop foam underlay"
-              />
-            </div>
-            <div className="scope-row">
-              <div className="scope-field-label">TO :</div>
-              <input
-                className="scope-inp"
-                value={quoteFields.rooms}
-                onChange={e => setQuoteFields(f => ({ ...f, rooms: e.target.value }))}
-                placeholder="e.g. 1 bedroom, lounge, hallway"
-              />
-            </div>
+            {carpetRows}
             <div className="scope-row">
               <div className="scope-field-label">THIS QUOTATION INCLUDES :</div>
               <textarea
@@ -433,11 +437,16 @@ export default function QuotePage() {
             </div>
           </div>
 
-          {/* ── Carpet options table ── */}
+          {/* ── Carpet options: only when the customer asks for choices ── */}
+          {quoteFields.carpetOptions.length === 0 ? (
+            <button type="button" className="link-btn add-opt" onClick={addCarpetOption}>
+              + Add carpet options (only if the customer asks for choices)
+            </button>
+          ) : (
           <div className="items-card">
             <div className="items-heading">
               <div className="items-title">Carpet options</div>
-              <div className="items-subtitle">Choose the best carpet price and quality for your project.</div>
+              <div className="items-subtitle">Each option shows one price on the quote — no quantities or unit prices.</div>
             </div>
             <table className="items-table">
               <thead>
@@ -445,6 +454,7 @@ export default function QuotePage() {
                   <th>Option</th>
                   <th>Description</th>
                   <th style={{ width: 150 }}>Price</th>
+                  <th style={{ width: 40 }}></th>
                 </tr>
               </thead>
               <tbody>
@@ -456,7 +466,7 @@ export default function QuotePage() {
                         className="options-input"
                         value={opt.description}
                         onChange={e => setCarpetOption(idx, { description: e.target.value })}
-                        placeholder={`Carpet option ${idx + 1}`}
+                        placeholder="e.g. Godfrey Hirst Riviera with 10mm underlay"
                       />
                     </td>
                     <td>
@@ -471,12 +481,22 @@ export default function QuotePage() {
                         onChange={e => setCarpetOption(idx, { qty: 1, unitSell: Number(e.target.value) || 0 })}
                       />
                     </td>
+                    <td>
+                      <button type="button" className="opt-del" onClick={() => removeCarpetOption(idx)}
+                        aria-label={`Remove ${opt.label}`} title="Remove option">✕</button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <div className="items-note">The customer sees one price per option — no quantities or unit prices. Options without a price are left off the quote.</div>
+            <div className="items-note">
+              {quoteFields.carpetOptions.length < MAX_OPTIONS && (
+                <button type="button" className="link-btn" onClick={addCarpetOption}>+ Add another option</button>
+              )}
+              <span style={{ marginLeft: 10 }}>Options without a price are left off the quote.</span>
+            </div>
           </div>
+          )}
 
           {/* ── C.O.D. ── */}
           <div className="cod-box">C.O.D.</div>
@@ -636,6 +656,9 @@ export default function QuotePage() {
       .items-table td:last-child, .items-table th:last-child { text-align:right; }
       .items-empty { color:#6b7280;font-size:12.5px;line-height:1.7; }
       .items-note { color:#475569;font-size:12px;margin-top:8px; }
+      .add-opt { display:block;margin:0 0 16px;font-size:13px; }
+      .opt-del { background:none;border:none;color:#9ca3af;cursor:pointer;font-size:14px;padding:4px 6px;border-radius:5px; }
+      .opt-del:hover { color:#dc2626;background:#fef2f2; }
       .options-input { width:100%;border:1px solid #e5e7eb;border-radius:6px;padding:7px 9px;font-size:12.5px;font-family:'DM Sans',sans-serif;color:#111827;outline:none;background:#fff; }
       .options-input:focus { border-color:#1a56db; }
       .options-input.mono { font-family:'DM Mono',monospace;text-align:right; }

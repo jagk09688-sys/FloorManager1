@@ -31,10 +31,16 @@ from pdf_brand import (BrandCanvas, Flow, LM, RM, CW, DARK, TEXT, MUTED, LINE, S
 def scope_blocks(data):
     q = data.get("quote", {}) or {}
     blocks = []
-    if q.get("supplyInstall"):
-        blocks.append(("TO SUPPLY AND INSTALL:", q["supplyInstall"]))
-    if q.get("rooms"):
-        blocks.append(("TO:", q["rooms"]))
+    carpet = str(q.get("supplyInstall") or "").strip()
+    underlay = str(q.get("underlay") or "").strip()
+    supply = "\n".join(s for s in [
+        f"Carpet: {carpet}" if carpet else "",
+        f"Underlay: {underlay}" if underlay else "",
+    ] if s)
+    if supply:
+        blocks.append(("TO SUPPLY AND INSTALL:", supply))
+    if str(q.get("rooms") or "").strip():
+        blocks.append(("AREA:", q["rooms"]))
     if data.get("quote_mode") == "simple":
         if q.get("simpleExclusions"):
             blocks.append(("THIS QUOTATION DOES NOT INCLUDE:", q["simpleExclusions"]))

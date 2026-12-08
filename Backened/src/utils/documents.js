@@ -130,8 +130,9 @@ async function buildQuotePayload(jobId) {
 function defaultInvoiceScope(job) {
   const q = parseQuoteData(job.description);
   const parts = [];
-  if (q.supplyInstall) parts.push(`TO SUPPLY AND INSTALL:\n${q.supplyInstall}`);
-  if (q.rooms) parts.push(`TO:\n${q.rooms}`);
+  const supply = [q.supplyInstall && `Carpet: ${q.supplyInstall}`, q.underlay && `Underlay: ${q.underlay}`].filter(Boolean);
+  if (supply.length) parts.push(`TO SUPPLY AND INSTALL:\n${supply.join('\n')}`);
+  if (q.rooms) parts.push(`AREA:\n${q.rooms}`);
   return parts.join('\n\n') || job.title || '';
 }
 

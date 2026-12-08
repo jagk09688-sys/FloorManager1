@@ -42,8 +42,9 @@ function scopeFromQuote(job: Job): string {
   try {
     const q = JSON.parse(job.description || "{}");
     const parts: string[] = [];
-    if (q?.supplyInstall) parts.push(`TO SUPPLY AND INSTALL:\n${q.supplyInstall}`);
-    if (q?.rooms) parts.push(`TO:\n${q.rooms}`);
+    const supply = [q?.supplyInstall && `Carpet: ${q.supplyInstall}`, q?.underlay && `Underlay: ${q.underlay}`].filter(Boolean);
+    if (supply.length) parts.push(`TO SUPPLY AND INSTALL:\n${supply.join("\n")}`);
+    if (q?.rooms) parts.push(`AREA:\n${q.rooms}`);
     if (parts.length) return parts.join("\n\n");
   } catch { /* not JSON */ }
   return job.title || "";
