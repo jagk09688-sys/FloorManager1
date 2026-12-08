@@ -559,11 +559,11 @@ export default function CostSellPage() {
             <div className="opt-head">
               <div>
                 <div className="margin-title">Carpet options</div>
-                <div className="margin-hint">Only the carpet changes — underlay, labour, admin and freight stay the same. Enter the other carpet&apos;s <b>supplier (B2B) cost</b>; it gets the same markup as your carpet line (already in the final price), so the full price is worked out. The quote shows full prices only — never the cost.</div>
+                <div className="margin-hint"><b>Up to 4 options</b> (Option 1 is this quote) — add only as many as the customer asks for; the quote shows exactly the carpets priced here. Only the carpet changes — underlay, labour, admin and freight stay the same. Enter the other carpet&apos;s <b>supplier (B2B) cost</b>; it gets the same markup as your carpet line (already in the final price), so the full price is worked out. The quote shows full prices only — never the cost.</div>
               </div>
-              {options.length < MAX_EXTRA_OPTIONS && carpet && qty > 0 && (
-                <button className="add-btn" onClick={addOption}>+ Add carpet option</button>
-              )}
+              {carpet && qty > 0 && (options.length < MAX_EXTRA_OPTIONS
+                ? <button className="add-btn" onClick={addOption}>+ Add Option {options.length + 2}</button>
+                : <span className="opt-tag">Maximum 4 options</span>)}
             </div>
             {!carpet || qty <= 0 ? (
               <div className="margin-hint" style={{ marginTop: 8 }}>Add the carpet line with its quantity first (the first material line, e.g. &quot;Select Carpet&quot;).</div>
