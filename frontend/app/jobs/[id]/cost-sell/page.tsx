@@ -23,8 +23,8 @@ const CARPET: LineItem[] = [
   { tag:"",description:"LABOUR",qty:0,unitCost:0,costTax:10,type:"M",unitSell:0,sellTax:10,actOn:false,isHeader:true,sortOrder:4 },
   { tag:"",description:"Install carpet 3.66m",qty:1,unitCost:0,costTax:10,type:"L",unitSell:0,sellTax:10,actOn:false,isHeader:false,sortOrder:5 },
   { tag:"",description:"Take up",qty:1,unitCost:0,costTax:10,type:"L",unitSell:0,sellTax:10,actOn:false,isHeader:false,sortOrder:6 },
-  { tag:"",description:"Admin Charges",qty:1,unitCost:0,costTax:10,type:"L",unitSell:0,sellTax:10,actOn:false,isHeader:false,sortOrder:7 },
-  { tag:"",description:"Freight Charges",qty:1,unitCost:0,costTax:10,type:"L",unitSell:0,sellTax:10,actOn:false,isHeader:false,sortOrder:8 },
+  { tag:"",description:"Admin Charges",qty:1,unitCost:0,costTax:10,type:"L",unitSell:50,sellTax:10,actOn:false,isHeader:false,sortOrder:7 },
+  { tag:"",description:"Freight Charges",qty:1,unitCost:0,costTax:10,type:"L",unitSell:100,sellTax:10,actOn:false,isHeader:false,sortOrder:8 },
 ];
 
 const HARD: LineItem[] = [
@@ -37,8 +37,8 @@ const HARD: LineItem[] = [
   { tag:"",description:"Install hard floor 3.66m",qty:1,unitCost:0,costTax:10,type:"L",unitSell:0,sellTax:10,actOn:false,isHeader:false,sortOrder:6 },
   { tag:"",description:"Install hard floor 4.0m",qty:1,unitCost:0,costTax:10,type:"L",unitSell:0,sellTax:10,actOn:false,isHeader:false,sortOrder:7 },
   { tag:"",description:"Take up",qty:1,unitCost:0,costTax:10,type:"L",unitSell:0,sellTax:10,actOn:false,isHeader:false,sortOrder:8 },
-  { tag:"",description:"Admin Charges",qty:1,unitCost:0,costTax:10,type:"L",unitSell:0,sellTax:10,actOn:false,isHeader:false,sortOrder:9 },
-  { tag:"",description:"Freight Charges",qty:1,unitCost:0,costTax:10,type:"L",unitSell:0,sellTax:10,actOn:false,isHeader:false,sortOrder:10 },
+  { tag:"",description:"Admin Charges",qty:1,unitCost:0,costTax:10,type:"L",unitSell:50,sellTax:10,actOn:false,isHeader:false,sortOrder:9 },
+  { tag:"",description:"Freight Charges",qty:1,unitCost:0,costTax:10,type:"L",unitSell:100,sellTax:10,actOn:false,isHeader:false,sortOrder:10 },
 ];
 
 export default function CostSellPage() {
@@ -69,7 +69,6 @@ export default function CostSellPage() {
   }, []);
 
   const fetchData = useCallback(async () => {
-    setLoading(true);
     try {
       const [jr, lr] = await Promise.all([fetch(`${API}/jobs/${jobId}`), fetch(`${API}/jobs/${jobId}/line-items`)]);
       if (!jr.ok || !lr.ok) throw new Error();
@@ -181,8 +180,14 @@ export default function CostSellPage() {
     setProdModal(false);
   };
 
+  // Bumped on every edit, so a save only marks the page clean if nothing
+  // changed while it was in flight.
+  const editVersion = useRef(0);
+  useEffect(() => { editVersion.current += 1; }, [items, gstRate]);
+
   const handleSave = useCallback(async () => {
     if(!jobId) return;
+    const versionAtStart = editVersion.current;
     setSaving(true);
     try {
       const lineItems = items.map((li, i) => ({
@@ -201,12 +206,12 @@ export default function CostSellPage() {
         body: JSON.stringify({ items: lineItems, gstRate, finalQuote: grossSell + (grossSell * gstRate / 100) }),
       });
       if (!r.ok) throw new Error();
-      setDirty(false);
+      // Keep what's on screen (no reload) so typing, cursor and scroll aren't disturbed
+      if (editVersion.current === versionAtStart) setDirty(false);
       showToast("Saved ✓", true);
-      fetchData();
     } catch { showToast("Save failed", false); }
     finally { setSaving(false); }
-  }, [jobId, items, gstRate, grossSell, showToast, fetchData]);
+  }, [jobId, items, gstRate, grossSell, showToast]);
 
   useEffect(() => {
     const h=(e:KeyboardEvent)=>{ if((e.ctrlKey||e.metaKey)&&e.key==="s"){e.preventDefault();handleSave();} };
@@ -266,7 +271,7 @@ export default function CostSellPage() {
               <button className="template-card" onClick={()=>loadTemplate("hard")}>
                 <div className="tc-icon">🪵</div>
                 <div className="tc-name">Hard Flooring</div>
-                <div className="tc-desc">Flooring, Underlay, Trims, Disposal, Labour, Install, Admin</div>
+                <div className="tc-desc">Flooring, Underlay, Trims, Disposal, Labour, Install, Admin, Freight</div>
                 <div className="tc-count">11 items</div>
               </button>
             </div>

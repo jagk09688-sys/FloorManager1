@@ -335,10 +335,15 @@ const saveLineItems = async (jobId, body) => {
     }),
   ]);
 
-  // Add timeline entry
-  await prisma.timeline.create({
-    data: { jobId, message: `Cost & Sell updated — Gross Cost $${grossCost.toFixed(2)}, Final Quote $${finalQuote}` },
-  });
+  // Timeline entry. The page auto-saves while staff type, so a run of saves
+  // updates the latest entry instead of adding one per save.
+  const message = `Cost & Sell updated — Gross Cost $${grossCost.toFixed(2)}, Final Quote $${(parseFloat(finalQuote) || 0).toFixed(2)}`;
+  const last = await prisma.timeline.findFirst({ where: { jobId }, orderBy: { id: 'desc' } });
+  if (last && last.message.startsWith('Cost & Sell updated') && Date.now() - new Date(last.createdAt).getTime() < 10 * 60 * 1000) {
+    await prisma.timeline.update({ where: { id: last.id }, data: { message, createdAt: new Date() } });
+  } else {
+    await prisma.timeline.create({ data: { jobId, message } });
+  }
 
   return updatedJob;
 };

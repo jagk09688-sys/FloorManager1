@@ -17,6 +17,20 @@ interface Job {
   assignedTo?: { fullName?: string; };
 }
 
+const INP: React.CSSProperties = { width: "100%", padding: "8px 10px", fontSize: 13, border: "1px solid #e8eaed", borderRadius: 7, outline: "none", fontFamily: "Arial, sans-serif" };
+
+// Defined outside the page so typing doesn't remount them and lose focus.
+function Label({ text }: { text: string }) {
+  return <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "1.2px", color: "#9ca3af", marginBottom: 5 }}>{text}</div>;
+}
+
+function TA({ value, onChange, rows = 4, placeholder = "" }: { value: string; onChange: (v: string) => void; rows?: number; placeholder?: string }) {
+  return (
+    <textarea value={value} onChange={e => onChange(e.target.value)} rows={rows} placeholder={placeholder}
+      style={{ ...INP, resize: "vertical", lineHeight: 1.75 }} />
+  );
+}
+
 export default function WorkOrderPage() {
   const params = useParams();
   const jobId = params?.id as string;
@@ -180,7 +194,6 @@ ${notes ? `<div class="section-label">Additional Notes</div><div class="scope-bo
     setTimeout(() => w.print(), 350);
   };
 
-  const INP: React.CSSProperties = { width: "100%", padding: "8px 10px", fontSize: 13, border: "1px solid #e8eaed", borderRadius: 7, outline: "none", fontFamily: "Arial, sans-serif" };
 
   if (loading) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "60vh", color: "#9ca3af", fontFamily: "'DM Sans',sans-serif" }}>Loading…</div>;
   if (!job) return <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "60vh", color: "#dc2626" }}>Job not found</div>;
@@ -188,15 +201,6 @@ ${notes ? `<div class="section-label">Additional Notes</div><div class="scope-bo
   const clientName = job.customer?.name ?? job.customerName ?? "";
   const phone = job.contactPhone ?? job.customer?.phone ?? "";
   const siteAddr = [job.siteStreet, job.siteTown, job.siteState, job.siteZip].filter(Boolean).join(", ");
-
-  const Label = ({ text }: { text: string }) => (
-    <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "1.2px", color: "#9ca3af", marginBottom: 5 }}>{text}</div>
-  );
-
-  const TA = ({ value, onChange, rows = 4, placeholder = "" }: { value: string; onChange: (v: string) => void; rows?: number; placeholder?: string }) => (
-    <textarea value={value} onChange={e => onChange(e.target.value)} rows={rows} placeholder={placeholder}
-      style={{ ...INP, resize: "vertical", lineHeight: 1.75 }} />
-  );
 
   return (
     <div style={{ fontFamily: "'DM Sans',sans-serif", maxWidth: 900, margin: "0 auto", padding: "24px" }}>
