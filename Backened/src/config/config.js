@@ -18,9 +18,9 @@ if (NODE_ENV === 'production' && (JWT_SECRET === DEV_JWT_SECRET || JWT_SECRET.le
 
 const SMTP_HOST = process.env.SMTP_HOST || 'smtp.gmail.com';
 const SMTP_PORT = parseInt(process.env.SMTP_PORT, 10) || 587;
-const SMTP_USER = process.env.SMTP_USER || 'divinefirm30@gmail.com';
+const SMTP_USER = process.env.SMTP_USER || '';
 const SMTP_PASS = process.env.SMTP_PASS || '';
-const SMTP_FROM = process.env.SMTP_FROM || 'Divine Firm <divinefirm30@gmail.com>';
-const SMTP_TO   = process.env.SMTP_TO || 'divinefirm30@gmail.com';
+const SMTP_FROM = process.env.SMTP_FROM || SMTP_USER;
+const SMTP_TO   = process.env.SMTP_TO || SMTP_USER;
 
 module.exports = { NODE_ENV, APP_PORT, CORS_ORIGINS, JWT_SECRET, JWT_EXPIRES, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, SMTP_TO };

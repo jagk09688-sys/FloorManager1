@@ -26,7 +26,6 @@ const productRoutes         = require('./src/routes/productRoutes');
 const loanRoutes            = require('./src/routes/loanRoutes');
 const globalScheduleRoutes  = require('./src/routes/globalScheduleRoutes');
 const authRoutes            = require('./src/routes/authRoutes');
-const contactRoutes         = require('./src/routes/contactRoutes');
 
 // ── App ──────────────────────────────────────────────────────
 const app = express();
@@ -60,7 +59,6 @@ app.get('/health', (_req, res) => {
 
 // ── Public routes ────────────────────────────────────────────
 app.use('/api/auth', authRoutes);     // login + token check
-app.use('/api',      contactRoutes);  // website enquiry form (POST /api/enquiry)
 app.get('/api', (_req, res) => res.json({ message: 'API is running' }));
 
 // ── Everything below requires a valid login ──────────────────

@@ -1,293 +1,146 @@
 """
 src/utils/generate_invoice.py
 
-Generates a professional Tax Invoice PDF for Flooring Junction.
-Called by invoicePdRoute.js (and documentRoutes.js) via python-shell.
+Generates the Tax Invoice PDF for Flooring Junction (T/A Carpet World Hallam).
+Called by invoicePdRoute.js and documentRoutes.js via python-shell.
 
-Receives one JSON argument: the invoice data dict.
-Writes a PDF to data['output_path'] and prints "OK:<path>" on success.
+Receives one JSON argument: the invoice data dict (see buildInvoicePayload in
+src/utils/documents.js). Writes a PDF to data['output_path'] and prints
+"OK:<path>" on success.
+
+Meets the ATO tax invoice rules: the words "Tax Invoice", seller name and
+ABN, issue date, buyer, a description of the work, the GST amount and the
+total including GST. Unit prices from Cost & Sell are never printed.
 
 Install: pip install reportlab
 """
 
 import sys
 import json
-import os
 from reportlab.lib.pagesizes import A4
-from reportlab.lib import colors
 from reportlab.lib.units import mm
-from reportlab.pdfgen import canvas as rl_canvas
 
-LOGO  = os.path.join(os.path.dirname(__file__), "logo.png")
-W, H  = A4
+from pdf_brand import (BrandCanvas, Flow, LM, RM, CW, DARK, TEXT, MUTED, LINE, GREEN,
+                       FONT, BOLD, COMPANY, BOTTOM, money, num)
 
-ORANGE = colors.HexColor("#E87722")
-DARK   = colors.HexColor("#1a1d2e")
-GREY   = colors.HexColor("#6b7280")
-LGREY  = colors.HexColor("#f3f4f6")
-LINE   = colors.HexColor("#e2e5ed")
-GREEN  = colors.HexColor("#16a34a")
-RED    = colors.HexColor("#dc2626")
+METHODS = {
+    "cash": "Cash", "cheque": "Cheque", "credit_card": "Credit Card",
+    "eftpos": "EFTPOS", "eft": "Bank Transfer", "bank_transfer": "Bank Transfer",
+}
 
 
-def hrule(c, y, x1=15, x2=None, color=LINE, lw=0.5):
-    x2 = x2 or (W / mm - 15)
-    c.setStrokeColor(color)
-    c.setLineWidth(lw)
-    c.line(x1 * mm, y, x2 * mm, y)
-
-
-def cell(c, text, x, y, font="Helvetica", size=8.5, color=DARK, align="left"):
-    c.setFont(font, size)
-    c.setFillColor(color)
-    if align == "right":
-        c.drawRightString(x, y, str(text))
-    elif align == "center":
-        c.drawCentredString(x, y, str(text))
-    else:
-        c.drawString(x, y, str(text))
+def draw_payments(f, payments):
+    if not payments:
+        return
+    c = f.c
+    f.section("Payments received")
+    row_h = 6 * mm
+    cols = [(LM, "Date", "l"), (LM + 35 * mm, "Method", "l"), (LM + 75 * mm, "Reference", "l"), (RM, "Amount", "r")]
+    f.ensure(row_h * (len(payments) + 1))
+    c.setFont(BOLD, 8)
+    c.setFillColor(MUTED)
+    for x, label, al in cols:
+        (c.drawRightString if al == "r" else c.drawString)(x, f.y, label)
+    f.y -= row_h
+    for p in payments:
+        f.ensure(row_h)
+        method = METHODS.get(str(p.get("method", "")).lower(), p.get("method", ""))
+        vals = [p.get("paid_on", ""), method, p.get("reference", "") or "", money(p.get("amount"))]
+        c.setFont(FONT, 9)
+        for (x, _, al), v in zip(cols, vals):
+            c.setFillColor(GREEN if al == "r" else TEXT)
+            (c.drawRightString if al == "r" else c.drawString)(x, f.y, str(v)[:40])
+        c.setStrokeColor(LINE)
+        c.setLineWidth(0.4)
+        c.line(LM, f.y - 2.2 * mm, RM, f.y - 2.2 * mm)
+        f.y -= row_h
+    f.y -= 4 * mm
 
 
 def draw_invoice(c, inv):
-    line_items = inv.get("line_items", [])
-    payments   = inv.get("payments",   [])
-    gst_rate   = float(inv.get("gst_rate", 0.10))
+    rate              = num(inv.get("gst_rate"), 0.10)
+    gross_amount      = num(inv.get("gross_amount"))       # inc GST
+    credit            = num(inv.get("credit"))
+    retention_release = num(inv.get("retention_release"))
+    tax_amount        = num(inv.get("tax_amount"))
+    total_amount      = num(inv.get("total_amount"))
+    total_paid        = num(inv.get("total_paid"))
+    balance_due       = num(inv.get("balance_due"), total_amount - total_paid)
 
-    gross_amount      = float(inv.get("gross_amount",      0))
-    credit            = float(inv.get("credit",            0))
-    retention_release = float(inv.get("retention_release", 0))
-    tax_amount        = float(inv.get("tax_amount",        0))
-    total_amount      = float(inv.get("total_amount",      0))
-    total_paid        = float(inv.get("total_paid",        0))
-    balance_due       = float(inv.get("balance_due",       total_amount - total_paid))
+    number = str(inv.get("invoice_number", ""))
+    f = Flow(c, "TAX INVOICE", number)
+    f.header([
+        ("Invoice No.", number),
+        ("Invoice date", inv.get("invoice_date", "")),
+        ("Due date", inv.get("due_date", "")),
+        ("Terms", inv.get("pay_label", "")),
+        ("Job ref", inv.get("job_ref", "")),
+    ])
 
-    rx = W - 15 * mm
-    y  = H - 14 * mm
+    bill = [inv.get("customer_name", "")] + list(inv.get("billing_lines") or []) + [
+        inv.get("contact_phone", ""), inv.get("contact_email", "")]
+    if inv.get("customer_abn"):
+        bill.append(f"ABN {inv['customer_abn']}")
+    f.parties("Bill to", bill, "Site address", list(inv.get("site_lines") or []))
 
-    # ── COMPANY HEADER (right) ────────────────────────────────────────────
-    cell(c, "Flooring Junction Pty Ltd", rx, y, "Helvetica-Bold", 10, DARK, "right")
-    for line in [
-        "3/2-10 Hallam South Road, HALLAM VIC 3803",
-        "P 03 9796 3255",
-        "info@flooringjunction.com.au",
-        f"ABN  {inv.get('abn', '90 661 948 456')}",
-    ]:
-        y -= 5 * mm
-        cell(c, line, rx, y, "Helvetica", 8.5, GREY, "right")
+    # Description of the work (scope text from the Tax Invoice tab, or the quote)
+    blocks = []
+    if str(inv.get("scope", "")).strip():
+        blocks.append(("", inv["scope"]))
+    if str(inv.get("notes", "")).strip():
+        blocks.append(("", inv["notes"]))
+    if blocks:
+        f.section("Description")
+        f.paragraphs(blocks)
 
-    y -= 8 * mm
-    hrule(c, y, color=ORANGE, lw=2)
-    y -= 9 * mm
-
-    # ── TITLE + INVOICE NUMBER ────────────────────────────────────────────
-    cell(c, "Tax Invoice", 15 * mm, y, "Helvetica-Bold", 22, DARK)
-    cell(c, inv.get("invoice_number", ""), rx, y, "Helvetica-Bold", 13, ORANGE, "right")
-
-    y -= 5 * mm
-    cell(c, f"Date:  {inv.get('invoice_date', '')}",      rx, y, "Helvetica", 8, GREY, "right")
-    y -= 4.5 * mm
-    due = inv.get("due_date", "")
-    if due:
-        cell(c, f"Due:   {due}", rx, y, "Helvetica", 8, GREY, "right")
-        y -= 4.5 * mm
-
-    hrule(c, y)
-    y -= 8 * mm
-
-    # ── BILL TO (left)  /  SITE ADDRESS (right) ───────────────────────────
-    lx = 15 * mm
-    cell(c, "BILL TO",    lx,      y, "Helvetica-Bold", 7.5, GREY)
-    cell(c, "SITE",       rx - 55 * mm, y, "Helvetica-Bold", 7.5, GREY)
-    y -= 5 * mm
-
-    cell(c, inv.get("customer_name", ""),      lx,           y, "Helvetica-Bold", 9.5, DARK)
-    cell(c, inv.get("site_street",   ""),      rx - 55 * mm, y, "Helvetica", 9, DARK)
-    y -= 5 * mm
-
-    for left, right in [
-        (inv.get("billing_street", ""),  f"{inv.get('site_town','')}  {inv.get('site_state','')}  {inv.get('site_zip','')}"),
-        (f"{inv.get('billing_town','')}  {inv.get('billing_state','')}  {inv.get('billing_zip','')}", ""),
-        (inv.get("billing_country", ""), ""),
-    ]:
-        cell(c, left,  lx,           y, "Helvetica", 8.5, GREY)
-        if right:
-            cell(c, right, rx - 55 * mm, y, "Helvetica", 8.5, GREY)
-        y -= 4.5 * mm
-
-    y -= 2 * mm
-    # Contact + job ref
-    if inv.get("contact_phone") or inv.get("contact_email"):
-        cell(c, f"P  {inv.get('contact_phone','')}   E  {inv.get('contact_email','')}",
-             lx, y, "Helvetica", 8, GREY)
-        y -= 4.5 * mm
-    if inv.get("job_ref"):
-        cell(c, f"Job Ref:  {inv['job_ref']}", lx, y, "Helvetica", 8, GREY)
-        y -= 4.5 * mm
-
-    y -= 4 * mm
-    hrule(c, y)
-    y -= 8 * mm
-
-    # ── LINE ITEMS TABLE ──────────────────────────────────────────────────
-    if line_items:
-        # Header row
-        c.setFillColor(LGREY)
-        c.setStrokeColor(LINE)
-        c.setLineWidth(0.4)
-        c.rect(15 * mm, y - 7 * mm, W - 30 * mm, 7 * mm, fill=1)
-
-        cell(c, "Description",  18 * mm,      y - 5 * mm, "Helvetica-Bold", 8, GREY)
-        cell(c, "Qty",          rx - 40 * mm, y - 5 * mm, "Helvetica-Bold", 8, GREY, "right")
-        cell(c, "Unit Price",   rx - 20 * mm, y - 5 * mm, "Helvetica-Bold", 8, GREY, "right")
-        cell(c, "Amount",       rx,            y - 5 * mm, "Helvetica-Bold", 8, GREY, "right")
-        y -= 7 * mm
-
-        for li in line_items:
-            is_header = li.get("is_header", False)
-            qty       = float(li.get("qty",       0))
-            unit_sell = float(li.get("unit_sell", 0))
-            line_tot  = qty * unit_sell
-
-            if is_header:
-                c.setFillColor(colors.HexColor("#eff0f4"))
-                c.setStrokeColor(LINE)
-                c.setLineWidth(0.3)
-                c.rect(15 * mm, y - 6 * mm, W - 30 * mm, 6 * mm, fill=1)
-                cell(c, li.get("description", ""), 18 * mm, y - 4.5 * mm,
-                     "Helvetica-Bold", 8.5, DARK)
-            else:
-                c.setFillColor(colors.HexColor("#fafafa"))
-                c.setStrokeColor(LINE)
-                c.setLineWidth(0.3)
-                c.rect(15 * mm, y - 6 * mm, W - 30 * mm, 6 * mm, fill=1)
-                cell(c, li.get("description", ""),  18 * mm,      y - 4.5 * mm, "Helvetica", 8.5, DARK)
-                cell(c, f"{qty:g}",                 rx - 40 * mm, y - 4.5 * mm, "Helvetica", 8.5, DARK, "right")
-                cell(c, f"${unit_sell:,.2f}",       rx - 20 * mm, y - 4.5 * mm, "Helvetica", 8.5, DARK, "right")
-                cell(c, f"${line_tot:,.2f}",        rx,           y - 4.5 * mm, "Helvetica", 8.5, DARK, "right")
-            y -= 6 * mm
-
-        y -= 4 * mm
-        hrule(c, y)
-        y -= 6 * mm
-
-    # ── INVOICE TOTALS ────────────────────────────────────────────────────
-    tot_rows = [
-        ("Net Amount",          f"${gross_amount:,.2f}",     False, DARK),
+    # Totals
+    rows = []
+    if credit > 0 or retention_release > 0:
+        rows.append(("Amount (inc GST)", money(gross_amount), ""))
+        if credit > 0:
+            rows.append(("Less credit", money(-credit), ""))
+        if retention_release > 0:
+            rows.append(("Retention release", money(retention_release), ""))
+    rows += [
+        ("Subtotal (ex GST)", money(total_amount - tax_amount), ""),
+        (f"GST {rate * 100:g}%", money(tax_amount), ""),
+        ("Total (inc GST)", money(total_amount), "grand"),
     ]
-    if credit > 0:
-        tot_rows.append(("Credit Applied",    f"(${credit:,.2f})",          False, GREEN))
-    if retention_release > 0:
-        tot_rows.append(("Retention Release", f"${retention_release:,.2f}", False, DARK))
-    tot_rows += [
-        (f"GST  {int(gst_rate * 100)}%",  f"${tax_amount:,.2f}",   False, DARK),
-        ("Total",                          f"${total_amount:,.2f}", True,  ORANGE),
-    ]
+    if total_paid > 0:
+        rows.append(("Paid to date", money(-total_paid), ""))
+    paid_in_full = balance_due <= 0.005 and total_amount > 0
+    rows.append(("PAID IN FULL" if paid_in_full else "Balance due", money(max(0, balance_due)), "paid" if paid_in_full else "due"))
+    f.totals(rows)
 
-    tot_h = len(tot_rows) * 6 * mm + 4 * mm
-    divX  = W - 65 * mm
-    c.setFillColor(colors.white)
-    c.setStrokeColor(LINE)
-    c.setLineWidth(0.5)
-    c.rect(15 * mm, y - tot_h, W - 30 * mm, tot_h, fill=1)
-    c.line(divX, y, divX, y - tot_h)
+    draw_payments(f, inv.get("payments") or [])
 
-    row_y = y - 6 * mm
-    for lbl, val, big, val_color in tot_rows:
-        cell(c, lbl, divX - 4 * mm, row_y, "Helvetica", 9,  GREY,      "right")
-        cell(c, val, rx,            row_y, "Helvetica-Bold" if big else "Helvetica",
-             11 if big else 9, val_color, "right")
-        row_y -= 6 * mm
+    # How to pay
+    if not paid_in_full:
+        f.boxed("How to pay", [
+            (f"Bank transfer:  Account name {COMPANY['bank_name']}   ·   BSB {COMPANY['bsb']}   ·   Account {COMPANY['account']}", True),
+            (f"Please use {number} as your payment reference. We also accept cash, cheque and credit card.", False),
+        ])
 
-    y -= tot_h + 6 * mm
+    terms = str(inv.get("terms", "")).strip()
+    if terms:
+        f.section("Terms")
+        f.paragraphs([("", terms)], size=8)
 
-    # ── PAYMENTS RECEIVED ─────────────────────────────────────────────────
-    if payments:
-        cell(c, "PAYMENTS RECEIVED", 15 * mm, y, "Helvetica-Bold", 9, DARK)
-        y -= 6 * mm
+    if f.y - 8 * mm >= BOTTOM:   # never start a page just for this line
+        c.setFont(BOLD, 10)
+        c.setFillColor(DARK)
+        c.drawString(LM, f.y - 2 * mm, "Thank you for your business.")
 
-        # Payment table header
-        c.setFillColor(LGREY)
-        c.rect(15 * mm, y - 6 * mm, W - 30 * mm, 6 * mm, fill=1)
-        cell(c, "Date",      18 * mm,      y - 4.5 * mm, "Helvetica-Bold", 8, GREY)
-        cell(c, "Method",    rx - 70 * mm, y - 4.5 * mm, "Helvetica-Bold", 8, GREY)
-        cell(c, "Reference", rx - 35 * mm, y - 4.5 * mm, "Helvetica-Bold", 8, GREY)
-        cell(c, "Amount",    rx,           y - 4.5 * mm, "Helvetica-Bold", 8, GREY, "right")
-        y -= 6 * mm
-
-        for p in payments:
-            c.setFillColor(colors.HexColor("#f0fdf4"))
-            c.setStrokeColor(LINE)
-            c.setLineWidth(0.3)
-            c.rect(15 * mm, y - 6 * mm, W - 30 * mm, 6 * mm, fill=1)
-            method_label = {
-                "cash": "Cash", "cheque": "Cheque",
-                "credit_card": "Credit Card", "eftpos": "EFTPOS",
-                "bank_transfer": "Bank Transfer",
-            }.get(p.get("method", ""), p.get("method", ""))
-            cell(c, p.get("paid_on",   ""),         18 * mm,      y - 4.5 * mm, "Helvetica", 8.5, DARK)
-            cell(c, method_label,                   rx - 70 * mm, y - 4.5 * mm, "Helvetica", 8.5, DARK)
-            cell(c, p.get("reference", ""),         rx - 35 * mm, y - 4.5 * mm, "Helvetica", 8.5, GREY)
-            cell(c, f"${float(p['amount']):,.2f}",  rx,           y - 4.5 * mm, "Helvetica", 8.5, GREEN, "right")
-            y -= 6 * mm
-
-        y -= 4 * mm
-        hrule(c, y)
-        y -= 6 * mm
-
-    # ── BALANCE DUE ───────────────────────────────────────────────────────
-    bal_color = RED if balance_due > 0.005 else GREEN
-    bal_label = "BALANCE DUE" if balance_due > 0.005 else "PAID IN FULL"
-    c.setFillColor(LGREY if balance_due > 0.005 else colors.HexColor("#f0fdf4"))
-    c.setStrokeColor(LINE)
-    c.setLineWidth(0.5)
-    c.rect(15 * mm, y - 10 * mm, W - 30 * mm, 10 * mm, fill=1)
-    cell(c, bal_label,                    divX - 4 * mm, y - 7 * mm, "Helvetica-Bold", 9.5, bal_color, "right")
-    cell(c, f"${balance_due:,.2f}",       rx,            y - 7 * mm, "Helvetica-Bold", 13,  bal_color, "right")
-    y -= 10 * mm + 8 * mm
-
-    # ── BANK TRANSFER DETAILS ─────────────────────────────────────────────
-    pt_h = 22 * mm
-    c.setFillColor(LGREY)
-    c.setStrokeColor(LINE)
-    c.setLineWidth(0.5)
-    c.rect(15 * mm, y - pt_h, W - 30 * mm, pt_h, fill=1)
-
-    py = y - 6 * mm
-    cell(c, "PAYMENT DETAILS", 19 * mm, py, "Helvetica-Bold", 9, ORANGE)
-    py -= 5.5 * mm
-    for line in [
-        "BSB 063 237   |   Account No. 1048 7235   |   Account Name: Flooring Junction Pty. Ltd.",
-        "Payment by CASH, CHEQUE, CREDIT CARD or ELECTRONIC TRANSFER.",
-        "Please use invoice number as your payment reference.",
-    ]:
-        cell(c, line, 19 * mm, py, "Helvetica", 8, GREY)
-        py -= 4.5 * mm
-
-    y -= pt_h + 6 * mm
-
-    # ── THANK YOU NOTE ────────────────────────────────────────────────────
-    cell(c, "Thank you for your business!", 15 * mm, y, "Helvetica", 9, GREY)
-
-    # ── FOOTER — logo centred at bottom ──────────────────────────────────
-    logo_h = 18 * mm
-    logo_w = 32 * mm
-    hrule(c, 8 * mm + logo_h + 5 * mm, color=ORANGE, lw=1.5)
-
-    if os.path.exists(LOGO):
-        logo_x = (W - logo_w) / 2
-        c.drawImage(LOGO, logo_x, 8 * mm, width=logo_w, height=logo_h,
-                    preserveAspectRatio=True, mask='auto')
-    else:
-        cell(c, "Flooring Junction", W / 2, 12 * mm, "Helvetica-Bold", 10, ORANGE, "center")
-
+    c.showPage()
     c.save()
 
 
 if __name__ == "__main__":
-    raw      = sys.argv[1]
-    inv_data = json.loads(raw)
-    out_path = inv_data.get("output_path", "/tmp/invoice_output.pdf")
-
-    cv = rl_canvas.Canvas(out_path, pagesize=A4)
+    inv_data = json.loads(sys.argv[1])
+    out_path = inv_data.get("output_path", "invoice_output.pdf")
+    ref = f"Tax Invoice {inv_data.get('invoice_number', '')}"
+    cv = BrandCanvas(out_path, pagesize=A4, doc_ref=ref)
+    cv.setTitle(ref)
+    cv.setAuthor("Flooring Junction Pty Ltd")
     draw_invoice(cv, inv_data)
     print(f"OK:{out_path}")

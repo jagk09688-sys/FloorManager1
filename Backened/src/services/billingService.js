@@ -10,9 +10,15 @@ const prisma = require('../utils/prisma');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
+// Next number after the highest INV-xxxxx in use (count+1 would repeat a
+// number after an invoice is deleted and fail the unique constraint).
 async function nextInvoiceNumber() {
-  const count = await prisma.invoice.count();
-  return `INV-${String(count + 1).padStart(5, '0')}`;
+  const rows = await prisma.invoice.findMany({
+    where: { invoiceNumber: { startsWith: 'INV-' } },
+    select: { invoiceNumber: true },
+  });
+  const max = rows.reduce((m, r) => Math.max(m, parseInt(r.invoiceNumber.slice(4), 10) || 0), 0);
+  return `INV-${String(max + 1).padStart(5, '0')}`;
 }
 
 function calcStatus(totalAmount, payments) {
@@ -106,9 +112,10 @@ async function updateInvoice(id, data) {
   const grossAmount      = data.grossAmount      !== undefined ? parseFloat(data.grossAmount)      : inv.grossAmount;
   const credit           = data.credit           !== undefined ? parseFloat(data.credit)           : inv.credit;
   const retentionRelease = data.retentionRelease !== undefined ? parseFloat(data.retentionRelease) : inv.retentionRelease;
+  // Same rule as createInvoice: amounts are inc-GST, GST is worked back out
   const taxable          = Math.max(0, grossAmount - credit + retentionRelease);
-  const taxAmount        = +(taxable * gstRate).toFixed(2);
-  const totalAmount      = +(taxable + taxAmount).toFixed(2);
+  const taxAmount        = +(taxable / (1 + gstRate) * gstRate).toFixed(2);
+  const totalAmount      = +taxable.toFixed(2);
 
   return prisma.invoice.update({
     where: { id: parseInt(id) },
