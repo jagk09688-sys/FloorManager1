@@ -67,6 +67,21 @@ def carpet_line(line_items):
     return rows[0] if rows else None
 
 
+CARPET_MARKUP = 1.30   # supplier cost + 30% when the carpet line has no cost yet
+
+
+def option_rate(carpet, opt):
+    """Option sell rate: supplier cost x the carpet line's markup (the margin
+    already in the final price); older options without a cost use their rate.
+    Keep in step with optionSellRate() in frontend/lib/documents.ts."""
+    cost = num(opt.get("cost"))
+    if cost <= 0:
+        return num(opt.get("rate"))
+    c_cost, c_sell = num(carpet.get("unit_cost")), num(carpet.get("unit_sell"))
+    markup = c_sell / c_cost if c_cost > 0 and c_sell > 0 else CARPET_MARKUP
+    return round(cost * markup, 2)
+
+
 def option_total(base_total, carpet, rate, gst_rate):
     """Full price inc GST when the carpet sells at `rate` instead (ex GST)."""
     diff = (num(rate) - num(carpet.get("unit_sell"))) * num(carpet.get("qty")) * (1 + gst_rate)
@@ -76,15 +91,17 @@ def option_total(base_total, carpet, rate, gst_rate):
 def quote_options(data, base_total, gst_rate):
     """[(label, carpet, price)] — Option 1 is the quote; others swap the carpet only."""
     q = data.get("quote", {}) or {}
-    extra = [o for o in (q.get("carpetOptions") or []) if num(o.get("rate")) > 0]
     carpet = carpet_line(data.get("line_items", []))
-    if not extra or not carpet or num(carpet.get("qty")) <= 0:
+    if not carpet or num(carpet.get("qty")) <= 0:
+        return []
+    extra = [o for o in (q.get("carpetOptions") or []) if option_rate(carpet, o) > 0]
+    if not extra:
         return []
     first = str(q.get("supplyInstall") or "").strip() or str(carpet.get("description") or "").strip() or "Carpet as quoted"
     out = [("Option 1", first, base_total)]
     for i, o in enumerate(extra[:3]):
         out.append((f"Option {i + 2}", str(o.get("description") or "").strip() or "Alternative carpet",
-                    option_total(base_total, carpet, o.get("rate"), gst_rate)))
+                    option_total(base_total, carpet, option_rate(carpet, o), gst_rate)))
     return out
 
 

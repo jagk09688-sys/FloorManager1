@@ -1,13 +1,13 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { COMPANY, openPdf, findCarpetLine, optionTotal } from "@/lib/documents";
+import { COMPANY, openPdf, findCarpetLine, optionTotal, optionSellRate } from "@/lib/documents";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const fmt = (n: number) => (n ?? 0).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nv = (v: number | string) => parseFloat(String(v) || "0") || 0;
 
-interface LineItem { description: string; type?: string; qty: number|string; unitSell: number|string; sellTax: number|string; isHeader: boolean; }
+interface LineItem { description: string; type?: string; qty: number|string; unitSell: number|string; unitCost?: number|string; sellTax: number|string; isHeader: boolean; }
 // An extra option (Option 2, 3, 4): another carpet at a different sell rate.
 // Option 1 is always the quote itself, taken from Cost & Sell.
 interface CarpetOption {
@@ -62,7 +62,7 @@ function normalizeCarpetOptions(value: unknown): CarpetOption[] {
       rate: Number(opt?.rate ?? 0) || 0,
       cost: Number(opt?.cost ?? 0) || 0,
     }))
-    .filter(o => o.rate > 0 || (o.description && !OLD_PLACEHOLDERS.includes(o.description)))
+    .filter(o => o.rate > 0 || o.cost > 0 || (o.description && !OLD_PLACEHOLDERS.includes(o.description)))
     .slice(0, MAX_EXTRA_OPTIONS);
 }
 
@@ -236,9 +236,9 @@ export default function QuotePage() {
   // Customer-safe: names and full prices only. Options (supplier cost + 30%)
   // are entered on Cost & Sell so costs never appear on this screen.
   const pricedOptions = carpetLine && carpetQty > 0
-    ? quoteFields.carpetOptions.filter(o => o.rate > 0).map((o, i) => ({
+    ? quoteFields.carpetOptions.filter(o => optionSellRate(carpetLine, o) > 0).map((o, i) => ({
         label: `Option ${i + 2}`, name: o.description || "Alternative carpet",
-        price: optionTotal(total, carpetLine, o.rate, gstRate),
+        price: optionTotal(total, carpetLine, optionSellRate(carpetLine, o), gstRate),
       }))
     : [];
   const optionsCard = (

@@ -51,7 +51,7 @@ export async function openPdf(url: string, body: unknown = {}): Promise<void> {
 // carpet: same quantity, different sell rate; everything else stays the same.
 // Keep in step with carpet_line()/option_total() in Backened/src/utils/generate_quote.py.
 
-export interface CostLine { description?: string; type?: string; qty: number | string; unitSell: number | string; isHeader?: boolean; }
+export interface CostLine { description?: string; type?: string; qty: number | string; unitSell: number | string; unitCost?: number | string; isHeader?: boolean; }
 
 const num = (v: unknown) => parseFloat(String(v ?? "")) || 0;
 
@@ -70,3 +70,15 @@ export function optionTotal(baseTotal: number, carpet: CostLine, rate: number, g
 // Carpet is priced at supplier (B2B) cost + 30%. The cost is never shown to customers.
 export const CARPET_MARKUP_PCT = 30;
 export const sellFromCost = (cost: number) => Math.round((Number(cost) || 0) * (1 + CARPET_MARKUP_PCT / 100) * 100) / 100;
+
+/** The markup already in the final price for the carpet line (sell ÷ cost); +30% if no cost entered yet. */
+export function carpetMarkup(carpet: CostLine): number {
+  const cost = num(carpet.unitCost), sell = num(carpet.unitSell);
+  return cost > 0 && sell > 0 ? sell / cost : 1 + CARPET_MARKUP_PCT / 100;
+}
+
+/** An option's carpet sell rate: its supplier cost × the carpet line's markup (older options: saved rate). */
+export function optionSellRate(carpet: CostLine, opt: { cost?: number; rate?: number }): number {
+  const cost = num(opt.cost);
+  return cost > 0 ? Math.round(cost * carpetMarkup(carpet) * 100) / 100 : num(opt.rate);
+}

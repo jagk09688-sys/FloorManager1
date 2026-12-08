@@ -102,7 +102,7 @@ async function buildQuotePayload(jobId) {
   // Extra options (Option 2–4): another carpet at a different sell rate
   const carpetOptions = Array.isArray(quoteData.carpetOptions)
     ? quoteData.carpetOptions.slice(0, 3).map((o) => ({
-        description: String(o?.description || ''), rate: Number(o?.rate) || 0,
+        description: String(o?.description || ''), rate: Number(o?.rate) || 0, cost: Number(o?.cost) || 0,
       }))
     : [];
   const cust = job.customer || {};
@@ -122,7 +122,7 @@ async function buildQuotePayload(jobId) {
     rep_name:       '',
     gst_rate:       (job.gstRate || 10) / 100,
     line_items:     job.lineItems.filter(li => !li.isHeader).map(li => ({
-      description: li.description, type: li.type, qty: li.qty, unit_sell: li.unitSell,
+      description: li.description, type: li.type, qty: li.qty, unit_sell: li.unitSell, unit_cost: li.unitCost,
     })),
     _job: job,
   };

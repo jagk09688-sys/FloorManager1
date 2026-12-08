@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { findCarpetLine, optionTotal, sellFromCost, CARPET_MARKUP_PCT } from "@/lib/documents";
+import { findCarpetLine, optionTotal, sellFromCost, carpetMarkup, optionSellRate } from "@/lib/documents";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const fmt = (n: number) => (n ?? 0).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -87,7 +87,7 @@ export default function CostSellPage() {
           ? q.carpetOptions.slice(0, MAX_EXTRA_OPTIONS).map((o: { description?: unknown; rate?: unknown; cost?: unknown }) => ({
               description: String(o?.description ?? ""),
               cost: Number(o?.cost) || 0,
-              rate: Number(o?.cost) > 0 ? sellFromCost(Number(o?.cost)) : Number(o?.rate) || 0,
+              rate: Number(o?.rate) || 0,
             }))
           : []);
       } catch { setOptions([]); }
@@ -251,8 +251,11 @@ export default function CostSellPage() {
   const setOption = (i: number, upd: Partial<CarpetOption>) => {
     setOptions(p => p.map((o, j) => (j === i ? { ...o, ...upd } : o))); setOptionsDirty(true);
   };
-  // Staff enter the supplier (B2B) cost; the sell rate is cost + 30%
-  const setOptionCost = (i: number, cost: number) => setOption(i, { cost, rate: sellFromCost(cost) });
+  // Staff enter the supplier (B2B) cost; the sell rate uses the carpet line's markup
+  const setOptionCost = (i: number, cost: number) => {
+    const carpet = findCarpetLine(items);
+    setOption(i, { cost, rate: carpet ? optionSellRate(carpet, { cost }) : sellFromCost(cost) });
+  };
   const addOption = () => { setOptions(p => (p.length >= MAX_EXTRA_OPTIONS ? p : [...p, { description: "", rate: 0, cost: 0 }])); setOptionsDirty(true); };
   const removeOption = (i: number) => { setOptions(p => p.filter((_, j) => j !== i)); setOptionsDirty(true); };
 
@@ -541,17 +544,18 @@ export default function CostSellPage() {
         const carpet = findCarpetLine(items);
         const base = grossSell + gstAmt;
         const qty = carpet ? n(carpet.qty) : 0;
+        // Same markup as the carpet line already in the final price
+        const optSell = (o: CarpetOption) => (carpet ? optionSellRate(carpet, o) : 0);
+        const markupPct = carpet ? Math.round((carpetMarkup(carpet) - 1) * 1000) / 10 : 0;
         const optMargin = (o: CarpetOption) => !carpet || !(o.cost && o.cost > 0) ? null
-          : margin + ((o.rate - n(carpet.unitSell)) - (o.cost - n(carpet.unitCost))) * qty;
-        // Options saved before cost entry existed have a sell rate only
-        const optSell = (o: CarpetOption) => (o.cost && o.cost > 0 ? sellFromCost(o.cost) : o.rate);
+          : margin + ((optSell(o) - n(carpet.unitSell)) - (o.cost - n(carpet.unitCost))) * qty;
         const pct = (m: number, total: number) => { const ex = total / (1 + gstRate / 100); return ex > 0 ? ` (${((m / ex) * 100).toFixed(1)}%)` : ""; };
         return (
           <div className="opt-card">
             <div className="opt-head">
               <div>
                 <div className="margin-title">Carpet options</div>
-                <div className="margin-hint">Only the carpet changes — underlay, labour, admin and freight stay the same. Enter the other carpet&apos;s <b>supplier (B2B) cost</b>; the sell price is cost + {CARPET_MARKUP_PCT}% and the full price is worked out. The quote shows full prices only — never the cost.</div>
+                <div className="margin-hint">Only the carpet changes — underlay, labour, admin and freight stay the same. Enter the other carpet&apos;s <b>supplier (B2B) cost</b>; it gets the same markup as your carpet line (already in the final price), so the full price is worked out. The quote shows full prices only — never the cost.</div>
               </div>
               {options.length < MAX_EXTRA_OPTIONS && carpet && qty > 0 && (
                 <button className="add-btn" onClick={addOption}>+ Add carpet option</button>
@@ -562,7 +566,7 @@ export default function CostSellPage() {
             ) : (
               <table className="opt-table">
                 <thead>
-                  <tr><th style={{width:80}}>Option</th><th>Carpet</th><th style={{width:120}}>Supplier cost (B2B)</th><th style={{width:110}}>Sell (+{CARPET_MARKUP_PCT}%)</th><th style={{width:130,textAlign:"right"}}>Full price inc GST</th><th style={{width:140,textAlign:"right"}}>Margin</th><th style={{width:32}}></th></tr>
+                  <tr><th style={{width:80}}>Option</th><th>Carpet</th><th style={{width:120}}>Supplier cost (B2B)</th><th style={{width:110}}>Sell (+{markupPct}%)</th><th style={{width:130,textAlign:"right"}}>Full price inc GST</th><th style={{width:140,textAlign:"right"}}>Margin</th><th style={{width:32}}></th></tr>
                 </thead>
                 <tbody>
                   <tr className="opt-base">
