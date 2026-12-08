@@ -100,18 +100,7 @@ export default function QuotePage() {
     setTimeout(() => setToast(null), 3000);
   }, []);
 
-  const addCarpetOption = () => setQuoteFields(f => f.carpetOptions.length >= MAX_EXTRA_OPTIONS ? f
-    : { ...f, carpetOptions: [...f.carpetOptions, { description: "", rate: 0, cost: 0 }] });
-  const removeCarpetOption = (index: number) =>
-    setQuoteFields(f => ({ ...f, carpetOptions: f.carpetOptions.filter((_, i) => i !== index) }));
 
-  const setCarpetOption = (index: number, updates: Partial<CarpetOption>) => {
-    setQuoteFields(f => {
-      const next = [...f.carpetOptions];
-      next[index] = { ...next[index], ...updates };
-      return { ...f, carpetOptions: next };
-    });
-  };
 
   useEffect(() => {
     if (!jobId) return;
@@ -244,73 +233,43 @@ export default function QuotePage() {
     </>
   );
 
-  const optionsCard = quoteFields.carpetOptions.length === 0 ? (
-    <button type="button" className="link-btn add-opt" onClick={addCarpetOption}>
-      + Add carpet options (only if the customer asks for other carpets)
-    </button>
-  ) : (
+  // Customer-safe: names and full prices only. Options (supplier cost + 30%)
+  // are entered on Cost & Sell so costs never appear on this screen.
+  const pricedOptions = carpetLine && carpetQty > 0
+    ? quoteFields.carpetOptions.filter(o => o.rate > 0).map((o, i) => ({
+        label: `Option ${i + 2}`, name: o.description || "Alternative carpet",
+        price: optionTotal(total, carpetLine, o.rate, gstRate),
+      }))
+    : [];
+  const optionsCard = (
     <div className="items-card">
       <div className="items-heading">
         <div className="items-title">Carpet options</div>
-        <div className="items-subtitle">
-          Only the carpet changes. Underlay, labour and other Cost &amp; Sell lines stay the same, so each option&apos;s full price is worked out for you.
-        </div>
+        <button type="button" className="link-btn" onClick={() => router.push(`/jobs/${jobId}/cost-sell`)}>
+          {pricedOptions.length ? "Edit options in Cost & Sell →" : "+ Add options in Cost & Sell (only if the customer asks) →"}
+        </button>
       </div>
-      {!carpetLine || carpetQty <= 0 ? (
-        <div className="items-empty">Add the carpet line (with its quantity) in Cost &amp; Sell first, then options can be priced.</div>
-      ) : (
-      <>
-      <div className="items-basis">
-        Based on Cost &amp; Sell line <strong>{carpetLine.description || "Carpet"}</strong>: {carpetQty} × ${fmt(nv(carpetLine.unitSell))} (ex GST)
-      </div>
-      <table className="items-table">
-        <thead>
-          <tr>
-            <th style={{ width: 80 }}>Option</th>
-            <th>Carpet</th>
-            <th style={{ width: 150 }}>Carpet sell rate (ex GST)</th>
-            <th style={{ width: 140 }}>Full price (inc GST)</th>
-            <th style={{ width: 36 }}></th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr className="opt-base">
-            <td>Option 1</td>
-            <td>{quoteFields.supplyInstall || carpetLine.description || "Carpet as quoted"} <span className="opt-tag">quoted</span></td>
-            <td className="mono-cell">${fmt(nv(carpetLine.unitSell))}</td>
-            <td className="mono-cell"><strong>${fmt(total)}</strong></td>
-            <td></td>
-          </tr>
-          {quoteFields.carpetOptions.map((opt, idx) => (
-            <tr key={idx}>
-              <td>Option {idx + 2}</td>
-              <td>
-                <input className="options-input" value={opt.description}
-                  onChange={e => setCarpetOption(idx, { description: e.target.value })}
-                  placeholder="e.g. Godfrey Hirst Riviera — Pebble" aria-label={`Option ${idx + 2} carpet`} />
-              </td>
-              <td>
-                <input className="options-input mono" type="number" min="0" step="0.01"
-                  value={opt.rate || ""} placeholder="0.00" aria-label={`Option ${idx + 2} carpet sell rate`}
-                  onChange={e => setCarpetOption(idx, { rate: Number(e.target.value) || 0 })} />
-              </td>
-              <td className="mono-cell">{opt.rate > 0 ? <strong>${fmt(optionTotal(total, carpetLine, opt.rate, gstRate))}</strong> : <span className="muted">enter rate</span>}</td>
-              <td>
-                <button type="button" className="opt-del" onClick={() => removeCarpetOption(idx)}
-                  aria-label={`Remove option ${idx + 2}`} title="Remove option">✕</button>
-              </td>
+      {pricedOptions.length > 0 ? (
+        <table className="items-table">
+          <thead><tr><th style={{ width: 90 }}>Option</th><th>Carpet</th><th style={{ width: 160 }}>Full price (inc GST)</th></tr></thead>
+          <tbody>
+            <tr className="opt-base">
+              <td>Option 1</td>
+              <td>{quoteFields.supplyInstall || "Carpet as quoted"} <span className="opt-tag">quoted</span></td>
+              <td className="mono-cell"><strong>${fmt(total)}</strong></td>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      </>
+            {pricedOptions.map(o => (
+              <tr key={o.label}>
+                <td>{o.label}</td>
+                <td>{o.name}</td>
+                <td className="mono-cell"><strong>${fmt(o.price)}</strong></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <div className="items-empty">No other carpet options. The quote shows one price (Option 1).</div>
       )}
-      <div className="items-note">
-        {quoteFields.carpetOptions.length < MAX_EXTRA_OPTIONS && (
-          <button type="button" className="link-btn" onClick={addCarpetOption}>+ Add another carpet</button>
-        )}
-        <span style={{ marginLeft: 10 }}>Options without a rate are left off the quote. The quote total stays Option 1.</span>
-      </div>
     </div>
   );
 

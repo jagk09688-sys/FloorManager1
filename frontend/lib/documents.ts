@@ -66,3 +66,7 @@ export function optionTotal(baseTotal: number, carpet: CostLine, rate: number, g
   const diff = (num(rate) - num(carpet.unitSell)) * num(carpet.qty) * (1 + gstPct / 100);
   return Math.round((baseTotal + diff) * 100) / 100;
 }
+
+// Carpet is priced at supplier (B2B) cost + 30%. The cost is never shown to customers.
+export const CARPET_MARKUP_PCT = 30;
+export const sellFromCost = (cost: number) => Math.round((Number(cost) || 0) * (1 + CARPET_MARKUP_PCT / 100) * 100) / 100;

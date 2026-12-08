@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { findCarpetLine, optionTotal } from "@/lib/documents";
+import { findCarpetLine, optionTotal, sellFromCost, CARPET_MARKUP_PCT } from "@/lib/documents";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const fmt = (n: number) => (n ?? 0).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -85,7 +85,9 @@ export default function CostSellPage() {
         const q = JSON.parse(jd.description || "{}");
         setOptions(Array.isArray(q?.carpetOptions)
           ? q.carpetOptions.slice(0, MAX_EXTRA_OPTIONS).map((o: { description?: unknown; rate?: unknown; cost?: unknown }) => ({
-              description: String(o?.description ?? ""), rate: Number(o?.rate) || 0, cost: Number(o?.cost) || 0,
+              description: String(o?.description ?? ""),
+              cost: Number(o?.cost) || 0,
+              rate: Number(o?.cost) > 0 ? sellFromCost(Number(o?.cost)) : Number(o?.rate) || 0,
             }))
           : []);
       } catch { setOptions([]); }
@@ -110,7 +112,19 @@ export default function CostSellPage() {
   };
 
   const upd = (i: number, k: keyof LineItem, v: unknown) => {
-    setItems(p => { const n=[...p]; n[i]={...n[i],[k]:v}; return n; });
+    setItems(p => {
+      const next = [...p];
+      const row = { ...next[i], [k]: v };
+      // Carpet line: sell follows supplier cost + 30%, unless staff have typed their own sell price
+      if (k === "unitCost" && findCarpetLine(p) === p[i]) {
+        const prevSell = n(p[i].unitSell);
+        if (prevSell === 0 || Math.abs(prevSell - sellFromCost(n(p[i].unitCost))) < 0.005) {
+          row.unitSell = sellFromCost(n(v as string));
+        }
+      }
+      next[i] = row;
+      return next;
+    });
     setDirty(true);
   };
 
@@ -237,6 +251,8 @@ export default function CostSellPage() {
   const setOption = (i: number, upd: Partial<CarpetOption>) => {
     setOptions(p => p.map((o, j) => (j === i ? { ...o, ...upd } : o))); setOptionsDirty(true);
   };
+  // Staff enter the supplier (B2B) cost; the sell rate is cost + 30%
+  const setOptionCost = (i: number, cost: number) => setOption(i, { cost, rate: sellFromCost(cost) });
   const addOption = () => { setOptions(p => (p.length >= MAX_EXTRA_OPTIONS ? p : [...p, { description: "", rate: 0, cost: 0 }])); setOptionsDirty(true); };
   const removeOption = (i: number) => { setOptions(p => p.filter((_, j) => j !== i)); setOptionsDirty(true); };
 
@@ -527,13 +543,15 @@ export default function CostSellPage() {
         const qty = carpet ? n(carpet.qty) : 0;
         const optMargin = (o: CarpetOption) => !carpet || !(o.cost && o.cost > 0) ? null
           : margin + ((o.rate - n(carpet.unitSell)) - (o.cost - n(carpet.unitCost))) * qty;
+        // Options saved before cost entry existed have a sell rate only
+        const optSell = (o: CarpetOption) => (o.cost && o.cost > 0 ? sellFromCost(o.cost) : o.rate);
         const pct = (m: number, total: number) => { const ex = total / (1 + gstRate / 100); return ex > 0 ? ` (${((m / ex) * 100).toFixed(1)}%)` : ""; };
         return (
           <div className="opt-card">
             <div className="opt-head">
               <div>
                 <div className="margin-title">Carpet options</div>
-                <div className="margin-hint">Only the carpet price changes — underlay, labour, admin and freight stay the same. Enter another carpet&apos;s rates to see its full price straight away. These appear on the quote.</div>
+                <div className="margin-hint">Only the carpet changes — underlay, labour, admin and freight stay the same. Enter the other carpet&apos;s <b>supplier (B2B) cost</b>; the sell price is cost + {CARPET_MARKUP_PCT}% and the full price is worked out. The quote shows full prices only — never the cost.</div>
               </div>
               {options.length < MAX_EXTRA_OPTIONS && carpet && qty > 0 && (
                 <button className="add-btn" onClick={addOption}>+ Add carpet option</button>
@@ -544,7 +562,7 @@ export default function CostSellPage() {
             ) : (
               <table className="opt-table">
                 <thead>
-                  <tr><th style={{width:80}}>Option</th><th>Carpet</th><th style={{width:110}}>Unit cost</th><th style={{width:110}}>Unit sell</th><th style={{width:130,textAlign:"right"}}>Full price inc GST</th><th style={{width:140,textAlign:"right"}}>Margin</th><th style={{width:32}}></th></tr>
+                  <tr><th style={{width:80}}>Option</th><th>Carpet</th><th style={{width:120}}>Supplier cost (B2B)</th><th style={{width:110}}>Sell (+{CARPET_MARKUP_PCT}%)</th><th style={{width:130,textAlign:"right"}}>Full price inc GST</th><th style={{width:140,textAlign:"right"}}>Margin</th><th style={{width:32}}></th></tr>
                 </thead>
                 <tbody>
                   <tr className="opt-base">
@@ -557,16 +575,17 @@ export default function CostSellPage() {
                     <td></td>
                   </tr>
                   {options.map((o, i) => {
-                    const total = o.rate > 0 ? optionTotal(base, carpet, o.rate, gstRate) : null;
+                    const sell = optSell(o);
+                    const total = sell > 0 ? optionTotal(base, carpet, sell, gstRate) : null;
                     const m = total !== null ? optMargin(o) : null;
                     return (
                       <tr key={i}>
                         <td><b>Option {i + 2}</b></td>
                         <td><input className="inp-cell" style={{width:"100%"}} value={o.description} placeholder="Carpet name / colour" onChange={e=>setOption(i,{description:e.target.value})}/></td>
-                        <td><input className="inp-cell mono" type="number" min="0" step="0.01" style={{width:96}} value={o.cost || ""} placeholder="optional" onChange={e=>setOption(i,{cost:Number(e.target.value)||0})}/></td>
-                        <td><input className="inp-cell mono" type="number" min="0" step="0.01" style={{width:96}} value={o.rate || ""} placeholder="0.00" onChange={e=>setOption(i,{rate:Number(e.target.value)||0})}/></td>
-                        <td className="mono" style={{textAlign:"right"}}>{total !== null ? <b>${fmt(total)}</b> : <span style={{color:"#9ca3af"}}>enter sell</span>}</td>
-                        <td className="mono" style={{textAlign:"right",color:m===null?"#9ca3af":m>=0?"#16a34a":"#dc2626"}}>{m === null ? (total !== null ? "add cost" : "—") : `$${fmt(m)}${pct(m, total!)}`}</td>
+                        <td><input className="inp-cell mono" type="number" min="0" step="0.01" style={{width:104}} value={o.cost || ""} placeholder="0.00" aria-label={`Option ${i + 2} supplier cost`} onChange={e=>setOptionCost(i, Number(e.target.value)||0)}/></td>
+                        <td className="mono">{sell > 0 ? `$${fmt(sell)}` : "—"}</td>
+                        <td className="mono" style={{textAlign:"right"}}>{total !== null ? <b>${fmt(total)}</b> : <span style={{color:"#9ca3af"}}>enter cost</span>}</td>
+                        <td className="mono" style={{textAlign:"right",color:m===null?"#9ca3af":m>=0?"#16a34a":"#dc2626"}}>{m === null ? "—" : `$${fmt(m)}${pct(m, total!)}`}</td>
                         <td><button className="del-btn" onClick={()=>removeOption(i)} title="Remove option">✕</button></td>
                       </tr>
                     );
