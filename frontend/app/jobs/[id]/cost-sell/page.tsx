@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
-import { findCarpetLine, optionTotal, sellFromCost, carpetMarkup, optionSellRate } from "@/lib/documents";
+import { findCarpetLine, optionTotal, sellFromCost, optionSellRate } from "@/lib/documents";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const fmt = (n: number) => (n ?? 0).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -546,7 +546,6 @@ export default function CostSellPage() {
         const qty = carpet ? n(carpet.qty) : 0;
         // Same markup as the carpet line already in the final price
         const optSell = (o: CarpetOption) => (carpet ? optionSellRate(carpet, o) : 0);
-        const markupPct = carpet ? Math.round((carpetMarkup(carpet) - 1) * 1000) / 10 : 0;
         const optMargin = (o: CarpetOption) => !carpet || !(o.cost && o.cost > 0) ? null
           : margin + ((optSell(o) - n(carpet.unitSell)) - (o.cost - n(carpet.unitCost))) * qty;
         const pct = (m: number, total: number) => { const ex = total / (1 + gstRate / 100); return ex > 0 ? ` (${((m / ex) * 100).toFixed(1)}%)` : ""; };
@@ -566,14 +565,13 @@ export default function CostSellPage() {
             ) : (
               <table className="opt-table">
                 <thead>
-                  <tr><th style={{width:80}}>Option</th><th>Carpet</th><th style={{width:120}}>Supplier cost (B2B)</th><th style={{width:110}}>Sell (+{markupPct}%)</th><th style={{width:130,textAlign:"right"}}>Full price inc GST</th><th style={{width:140,textAlign:"right"}}>Margin</th><th style={{width:32}}></th></tr>
+                  <tr><th style={{width:80}}>Option</th><th>Carpet</th><th style={{width:130}}>Supplier cost (B2B)</th><th style={{width:130,textAlign:"right"}}>Full price inc GST</th><th style={{width:140,textAlign:"right"}}>Margin</th><th style={{width:32}}></th></tr>
                 </thead>
                 <tbody>
                   <tr className="opt-base">
                     <td><b>Option 1</b></td>
-                    <td>{carpet.description || "Carpet"} <span className="opt-tag">quoted · qty {qty}</span></td>
+                    <td>{carpet.description || "Carpet"} <span className="opt-tag">from Cost &amp; Sell · qty {qty}</span></td>
                     <td className="mono">${fmt(n(carpet.unitCost))}</td>
-                    <td className="mono">${fmt(n(carpet.unitSell))}</td>
                     <td className="mono" style={{textAlign:"right"}}><b>${fmt(base)}</b></td>
                     <td className="mono" style={{textAlign:"right",color:margin>=0?"#16a34a":"#dc2626"}}>${fmt(margin)}{pct(margin, base)}</td>
                     <td></td>
@@ -587,7 +585,6 @@ export default function CostSellPage() {
                         <td><b>Option {i + 2}</b></td>
                         <td><input className="inp-cell" style={{width:"100%"}} value={o.description} placeholder="Carpet name / colour" onChange={e=>setOption(i,{description:e.target.value})}/></td>
                         <td><input className="inp-cell mono" type="number" min="0" step="0.01" style={{width:104}} value={o.cost || ""} placeholder="0.00" aria-label={`Option ${i + 2} supplier cost`} onChange={e=>setOptionCost(i, Number(e.target.value)||0)}/></td>
-                        <td className="mono">{sell > 0 ? `$${fmt(sell)}` : "—"}</td>
                         <td className="mono" style={{textAlign:"right"}}>{total !== null ? <b>${fmt(total)}</b> : <span style={{color:"#9ca3af"}}>enter cost</span>}</td>
                         <td className="mono" style={{textAlign:"right",color:m===null?"#9ca3af":m>=0?"#16a34a":"#dc2626"}}>{m === null ? "—" : `$${fmt(m)}${pct(m, total!)}`}</td>
                         <td><button className="del-btn" onClick={()=>removeOption(i)} title="Remove option">✕</button></td>
