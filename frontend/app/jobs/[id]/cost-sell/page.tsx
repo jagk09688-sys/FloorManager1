@@ -1,14 +1,18 @@
 "use client";
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
+import { findCarpetLine, optionTotal } from "@/lib/documents";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const fmt = (n: number) => (n ?? 0).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const n = (v: number | string) => parseFloat(String(v) || "0") || 0;
 
 interface LineItem { id?: number; tag: string; description: string; qty: number | string; unitCost: number | string; costTax: number | string; type: string; unitSell: number | string; sellTax: number | string; actOn: boolean; isHeader: boolean; sortOrder: number; }
+// Extra carpet options (Option 2–4), shared with the Quote tab (saved in the quote data).
+interface CarpetOption { description: string; rate: number; cost?: number; }
+const MAX_EXTRA_OPTIONS = 3;
 interface Job {
-  id: number; title: string; status: string; gstRate?: number; costPrice?: number; sellPrice?: number;
+  id: number; title: string; status: string; gstRate?: number; costPrice?: number; sellPrice?: number; description?: string;
   leadNumber?: string; jobCategory?: string; shop?: string; jobSource?: string; jobReference?: string;
   customer?: { name: string; email?: string; phone?: string; };
   siteStreet?: string; siteTown?: string; siteState?: string; siteZip?: string; siteCountry?: string;
@@ -55,6 +59,8 @@ export default function CostSellPage() {
   const [gstRate, setGstRate] = useState(10);
   const [targetMargin, setTargetMargin] = useState("");
     const [showTemplate, setShowTemplate] = useState(false);
+  const [options, setOptions] = useState<CarpetOption[]>([]);
+  const [optionsDirty, setOptionsDirty] = useState(false);
 
   // Product catalogue lookup
   const [prodModal,   setProdModal]   = useState(false);
@@ -75,6 +81,14 @@ export default function CostSellPage() {
       const jd: Job = await jr.json();
       const ld: LineItem[] = await lr.json();
       setJob(jd); setGstRate(jd.gstRate ?? 10);
+      try {
+        const q = JSON.parse(jd.description || "{}");
+        setOptions(Array.isArray(q?.carpetOptions)
+          ? q.carpetOptions.slice(0, MAX_EXTRA_OPTIONS).map((o: { description?: unknown; rate?: unknown; cost?: unknown }) => ({
+              description: String(o?.description ?? ""), rate: Number(o?.rate) || 0, cost: Number(o?.cost) || 0,
+            }))
+          : []);
+      } catch { setOptions([]); }
       setItems(ld.map(li => ({ ...li, tag: li.tag ?? "", type: li.type ?? "M", actOn: li.actOn ?? false, isHeader: li.isHeader ?? false, sortOrder: li.sortOrder ?? 0 })));
       setDirty(false);
     } catch { showToast("Failed to load", false); }
@@ -92,27 +106,6 @@ export default function CostSellPage() {
 
   const addItem = (isHeader = false) => {
     setItems(p => [...p, { tag:"", description: isHeader ? "NEW SECTION" : "", qty:1, unitCost:0, costTax:10, type:"M", unitSell:0, sellTax:10, actOn:false, isHeader, sortOrder:p.length }]);
-    setDirty(true);
-  };
-
-  const addCarpetOptions = () => {
-    setItems(p => {
-      const baseIndex = p.length;
-      const options = [1, 2, 3, 4].map((idx, i) => ({
-        tag: "",
-        description: `Carpet option ${idx}`,
-        qty: 1,
-        unitCost: 0,
-        costTax: 10,
-        type: "M",
-        unitSell: 0,
-        sellTax: 10,
-        actOn: false,
-        isHeader: false,
-        sortOrder: baseIndex + i,
-      }));
-      return [...p, ...options];
-    });
     setDirty(true);
   };
 
@@ -218,6 +211,34 @@ export default function CostSellPage() {
     window.addEventListener("keydown",h);
     return ()=>window.removeEventListener("keydown",h);
   }, [handleSave]);
+
+  // Carpet options live in the quote data (job.description). Merge into the
+  // latest copy so text saved from the Quote tab is kept.
+  const saveOptions = useCallback(async (opts: CarpetOption[]) => {
+    try {
+      const jr = await fetch(`${API}/jobs/${jobId}`);
+      if (!jr.ok) throw new Error();
+      const latest: Job = await jr.json();
+      let q: Record<string, unknown> = {};
+      try { const parsed = JSON.parse(latest.description || "{}"); if (parsed && typeof parsed === "object") q = parsed; } catch { /* plain text */ }
+      const r = await fetch(`${API}/jobs/${jobId}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description: JSON.stringify({ ...q, carpetOptions: opts }) }),
+      });
+      if (!r.ok) throw new Error();
+      setOptionsDirty(false);
+    } catch { showToast("Could not save carpet options", false); }
+  }, [jobId, showToast]);
+  useEffect(() => {
+    if (!optionsDirty) return;
+    const t = setTimeout(() => saveOptions(options), 1200);
+    return () => clearTimeout(t);
+  }, [optionsDirty, options, saveOptions]);
+  const setOption = (i: number, upd: Partial<CarpetOption>) => {
+    setOptions(p => p.map((o, j) => (j === i ? { ...o, ...upd } : o))); setOptionsDirty(true);
+  };
+  const addOption = () => { setOptions(p => (p.length >= MAX_EXTRA_OPTIONS ? p : [...p, { description: "", rate: 0, cost: 0 }])); setOptionsDirty(true); };
+  const removeOption = (i: number) => { setOptions(p => p.filter((_, j) => j !== i)); setOptionsDirty(true); };
 
   // Auto-save 2 seconds after any change
   const saveRef = useRef(handleSave);
@@ -494,11 +515,68 @@ export default function CostSellPage() {
           <div className="add-btns">
             <button className="add-btn" onClick={()=>addItem(false)}>+ Add Line Item</button>
             <button className="add-btn sec" onClick={()=>addItem(true)}>+ Add Section Header</button>
-            <button className="add-btn sec" onClick={addCarpetOptions}>+ Add 4 Carpet Options</button>
             <button className="add-btn tpl" onClick={()=>setShowTemplate(true)}>🏠 Load Template</button>
           </div>
         </div>
       </div>
+
+      {/* Carpet options: only the carpet price changes */}
+      {(() => {
+        const carpet = findCarpetLine(items);
+        const base = grossSell + gstAmt;
+        const qty = carpet ? n(carpet.qty) : 0;
+        const optMargin = (o: CarpetOption) => !carpet || !(o.cost && o.cost > 0) ? null
+          : margin + ((o.rate - n(carpet.unitSell)) - (o.cost - n(carpet.unitCost))) * qty;
+        const pct = (m: number, total: number) => { const ex = total / (1 + gstRate / 100); return ex > 0 ? ` (${((m / ex) * 100).toFixed(1)}%)` : ""; };
+        return (
+          <div className="opt-card">
+            <div className="opt-head">
+              <div>
+                <div className="margin-title">Carpet options</div>
+                <div className="margin-hint">Only the carpet price changes — underlay, labour, admin and freight stay the same. Enter another carpet&apos;s rates to see its full price straight away. These appear on the quote.</div>
+              </div>
+              {options.length < MAX_EXTRA_OPTIONS && carpet && qty > 0 && (
+                <button className="add-btn" onClick={addOption}>+ Add carpet option</button>
+              )}
+            </div>
+            {!carpet || qty <= 0 ? (
+              <div className="margin-hint" style={{ marginTop: 8 }}>Add the carpet line with its quantity first (the first material line, e.g. &quot;Select Carpet&quot;).</div>
+            ) : (
+              <table className="opt-table">
+                <thead>
+                  <tr><th style={{width:80}}>Option</th><th>Carpet</th><th style={{width:110}}>Unit cost</th><th style={{width:110}}>Unit sell</th><th style={{width:130,textAlign:"right"}}>Full price inc GST</th><th style={{width:140,textAlign:"right"}}>Margin</th><th style={{width:32}}></th></tr>
+                </thead>
+                <tbody>
+                  <tr className="opt-base">
+                    <td><b>Option 1</b></td>
+                    <td>{carpet.description || "Carpet"} <span className="opt-tag">quoted · qty {qty}</span></td>
+                    <td className="mono">${fmt(n(carpet.unitCost))}</td>
+                    <td className="mono">${fmt(n(carpet.unitSell))}</td>
+                    <td className="mono" style={{textAlign:"right"}}><b>${fmt(base)}</b></td>
+                    <td className="mono" style={{textAlign:"right",color:margin>=0?"#16a34a":"#dc2626"}}>${fmt(margin)}{pct(margin, base)}</td>
+                    <td></td>
+                  </tr>
+                  {options.map((o, i) => {
+                    const total = o.rate > 0 ? optionTotal(base, carpet, o.rate, gstRate) : null;
+                    const m = total !== null ? optMargin(o) : null;
+                    return (
+                      <tr key={i}>
+                        <td><b>Option {i + 2}</b></td>
+                        <td><input className="inp-cell" style={{width:"100%"}} value={o.description} placeholder="Carpet name / colour" onChange={e=>setOption(i,{description:e.target.value})}/></td>
+                        <td><input className="inp-cell mono" type="number" min="0" step="0.01" style={{width:96}} value={o.cost || ""} placeholder="optional" onChange={e=>setOption(i,{cost:Number(e.target.value)||0})}/></td>
+                        <td><input className="inp-cell mono" type="number" min="0" step="0.01" style={{width:96}} value={o.rate || ""} placeholder="0.00" onChange={e=>setOption(i,{rate:Number(e.target.value)||0})}/></td>
+                        <td className="mono" style={{textAlign:"right"}}>{total !== null ? <b>${fmt(total)}</b> : <span style={{color:"#9ca3af"}}>enter sell</span>}</td>
+                        <td className="mono" style={{textAlign:"right",color:m===null?"#9ca3af":m>=0?"#16a34a":"#dc2626"}}>{m === null ? (total !== null ? "add cost" : "—") : `$${fmt(m)}${pct(m, total!)}`}</td>
+                        <td><button className="del-btn" onClick={()=>removeOption(i)} title="Remove option">✕</button></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Target Margin */}
       <div className="margin-box">
@@ -525,6 +603,13 @@ export default function CostSellPage() {
         .two-col { display: flex; gap: 20px; align-items: flex-start; }
         .sidebar { width: 210px; flex-shrink: 0; display: flex; flex-direction: column; gap: 0; position: sticky; top: 110px; }
         .main-content { flex: 1; min-width: 0; }
+        .opt-card { background:#fff;border:1.5px solid #fed7aa;border-radius:12px;padding:16px 18px;margin:16px 0; }
+        .opt-head { display:flex;justify-content:space-between;align-items:flex-start;gap:16px; }
+        .opt-table { width:100%;border-collapse:collapse;margin-top:12px;font-size:12.5px; }
+        .opt-table th { text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:0.4px;color:#6b7280;padding:6px 8px;border-bottom:1.5px solid #e5e7eb; }
+        .opt-table td { padding:6px 8px;border-bottom:1px solid #f3f4f6;color:#111827; }
+        .opt-base td { background:#fff7ed; }
+        .opt-tag { font-size:10.5px;font-weight:700;color:#c2410c;background:#ffedd5;border-radius:4px;padding:1px 6px;margin-left:6px; }
         .sb-card { background: #eff6ff; border: 1.5px solid #bfdbfe; border-radius: 10px; padding: 14px 14px 12px; margin-bottom: 2px; }
         .sb-job-id { font-family: 'DM Mono', monospace; font-size: 11px; font-weight: 700; color: #1a56db; letter-spacing: 0.5px; margin-bottom: 4px; }
         .sb-job-title { font-size: 13px; font-weight: 700; color: #111827; margin-bottom: 8px; line-height: 1.3; }

@@ -130,7 +130,7 @@ export default function TaxInvoicePage() {
     if (!inv) return;
     setEmailTo(clientEmail);
     setEmailSubject(`Tax Invoice ${inv.invoiceNumber} — Carpet World Hallam`);
-    setEmailBody(`Dear ${clientName || "Customer"},\n\nPlease find attached tax invoice ${inv.invoiceNumber}${paidInFull ? ", paid in full" : ` for $${fmt(balance)}`}.\n\nIf you have any questions, please don't hesitate to contact us.\n\nThank you for your business.\n\nCarpet World Hallam\n${COMPANY.phone}\n${COMPANY.email}`);
+    setEmailBody(`Dear ${clientName || "Customer"},\n\nPlease find attached tax invoice ${inv.invoiceNumber}${paidInFull ? ", paid in full" : ` for $${fmt(balance)}`}.\n\nIf you have any questions, please don't hesitate to contact us.\n\nThank you for your business.\n\nCarpet World Hallam\n${COMPANY.phone}`);
     setEmailModal(true);
   };
 
@@ -262,7 +262,7 @@ export default function TaxInvoicePage() {
               <strong style={{ color: "#1f2430" }}>{COMPANY.legal}</strong><br />
               {COMPANY.trading}<br />
               {COMPANY.street}, {COMPANY.town}<br />
-              P {COMPANY.phone} · {COMPANY.email}<br />
+              P {COMPANY.phone}<br />
               ABN {COMPANY.abn}
             </div>
           </div>

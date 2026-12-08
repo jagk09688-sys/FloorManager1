@@ -13,6 +13,7 @@ interface LineItem { description: string; type?: string; qty: number|string; uni
 interface CarpetOption {
   description: string;
   rate: number;   // carpet sell rate, ex GST, per Cost & Sell unit
+  cost?: number;  // carpet cost rate (set on Cost & Sell; never printed)
 }
 interface Job {
   id: number; title: string; gstRate?: number; description?: string;
@@ -56,9 +57,10 @@ This quote is valid for 90 days.`;
 function normalizeCarpetOptions(value: unknown): CarpetOption[] {
   if (!Array.isArray(value)) return [];
   return value
-    .map((opt: { description?: unknown; rate?: unknown } | null) => ({
+    .map((opt: { description?: unknown; rate?: unknown; cost?: unknown } | null) => ({
       description: String(opt?.description ?? "").trim(),
       rate: Number(opt?.rate ?? 0) || 0,
+      cost: Number(opt?.cost ?? 0) || 0,
     }))
     .filter(o => o.rate > 0 || (o.description && !OLD_PLACEHOLDERS.includes(o.description)))
     .slice(0, MAX_EXTRA_OPTIONS);
@@ -99,7 +101,7 @@ export default function QuotePage() {
   }, []);
 
   const addCarpetOption = () => setQuoteFields(f => f.carpetOptions.length >= MAX_EXTRA_OPTIONS ? f
-    : { ...f, carpetOptions: [...f.carpetOptions, { description: "", rate: 0 }] });
+    : { ...f, carpetOptions: [...f.carpetOptions, { description: "", rate: 0, cost: 0 }] });
   const removeCarpetOption = (index: number) =>
     setQuoteFields(f => ({ ...f, carpetOptions: f.carpetOptions.filter((_, i) => i !== index) }));
 
@@ -394,7 +396,7 @@ export default function QuotePage() {
               <strong>{COMPANY.legal}</strong><br />
               {COMPANY.trading}<br />
               {COMPANY.street}, {COMPANY.town}<br />
-              P {COMPANY.phone} &nbsp;·&nbsp; {COMPANY.email}<br />
+              P {COMPANY.phone}<br />
               ABN {COMPANY.abn}
             </div>
           </div>

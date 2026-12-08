@@ -40,7 +40,6 @@ COMPANY = {
     "street":  "3/2-10 Hallam South Road",
     "town":    "HALLAM VIC 3803",
     "phone":   "03 9796 3255",
-    "email":   "info@carpetworldhallam.com.au",
     "abn":     "90 661 948 456",
     "bank_name": "Flooring Junction Pty Ltd",
     "bsb":     "063 237",
@@ -162,7 +161,7 @@ class Flow:
         c.setFont(FONT, 8)
         c.setFillColor(TEXT)
         for line in [COMPANY["trading"], COMPANY["street"], COMPANY["town"],
-                     f"P {COMPANY['phone']}", COMPANY["email"], f"ABN {COMPANY['abn']}"]:
+                     f"P {COMPANY['phone']}", f"ABN {COMPANY['abn']}"]:
             y -= 3.5 * mm
             c.drawRightString(RM, y, line)
 

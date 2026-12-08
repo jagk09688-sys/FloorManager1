@@ -8,7 +8,6 @@ export const COMPANY = {
   street: "3/2-10 Hallam South Road",
   town: "HALLAM VIC 3803",
   phone: "03 9796 3255",
-  email: "info@carpetworldhallam.com.au",
   abn: "90 661 948 456",
   bankName: "Flooring Junction Pty Ltd",
   bsb: "063 237",
