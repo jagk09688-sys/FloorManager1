@@ -21,13 +21,13 @@ interface Job {
 }
 
 const STATUS_STYLES: Record<string, { bg: string; color: string; dot: string }> = {
-  active:     { bg: "#dcfce7", color: "#166534", dot: "#16a34a" },
-  pending:    { bg: "#fef9c3", color: "#854d0e", dot: "#ca8a04" },
-  completed:  { bg: "#dbeafe", color: "#1e40af", dot: "#2563eb" },
-  cancelled:  { bg: "#fee2e2", color: "#991b1b", dot: "#dc2626" },
-  quoted:     { bg: "#f3e8ff", color: "#6b21a8", dot: "#9333ea" },
-  invoiced:   { bg: "#e0f2fe", color: "#075985", dot: "#0284c7" },
+  pending:     { bg: "#fef9c3", color: "#854d0e", dot: "#ca8a04" },
+  scheduled:   { bg: "#f3e8ff", color: "#6b21a8", dot: "#9333ea" },
+  in_progress: { bg: "#dcfce7", color: "#166534", dot: "#16a34a" },
+  completed:   { bg: "#dbeafe", color: "#1e40af", dot: "#2563eb" },
+  cancelled:   { bg: "#fee2e2", color: "#991b1b", dot: "#dc2626" },
 };
+const statusLabel = (s: string) => s.replace(/_/g, " ").replace(/^\w/, c => c.toUpperCase());
 
 const fmtDate = (d?: string) => d ? new Date(d).toLocaleDateString("en-AU", { day:"2-digit", month:"short", year:"numeric" }) : "—";
 const fmtAUD  = (v?: number) => v != null ? new Intl.NumberFormat("en-AU", { style:"currency", currency:"AUD" }).format(v) : "—";
@@ -83,9 +83,9 @@ export default function JobsListPage() {
 
   const summaryCards = [
     { label: "Total jobs", value: jobs.length, tone: "blue" },
-    { label: "Active", value: statusCounts.active || 0, tone: "green" },
-    { label: "Quoted", value: statusCounts.quoted || 0, tone: "purple" },
     { label: "Pending", value: statusCounts.pending || 0, tone: "amber" },
+    { label: "Scheduled", value: statusCounts.scheduled || 0, tone: "purple" },
+    { label: "In progress", value: statusCounts.in_progress || 0, tone: "green" },
   ];
 
   if (loading) return <div className="loading">Loading jobs…</div>;
@@ -135,7 +135,7 @@ export default function JobsListPage() {
               {s !== "all" && (
                 <span className="pill-dot" style={{ background: style.dot }} />
               )}
-              {s === "all" ? "All Jobs" : s.charAt(0).toUpperCase() + s.slice(1)}
+              {s === "all" ? "All Jobs" : statusLabel(s)}
               <span className="pill-count">{count}</span>
             </button>
           );
@@ -146,7 +146,7 @@ export default function JobsListPage() {
       <div className="table-card">
         <div className="table-toolbar">
           <span className="table-title">
-            {statusFilter === "all" ? "All Jobs" : statusFilter.charAt(0).toUpperCase() + statusFilter.slice(1) + " Jobs"}
+            {statusFilter === "all" ? "All Jobs" : statusLabel(statusFilter) + " Jobs"}
             {search && <span className="search-hint"> · “{search}”</span>}
           </span>
           <div className="toolbar-right">
@@ -214,7 +214,7 @@ export default function JobsListPage() {
                       <td>
                         <span className="status-badge" style={{ background: style.bg, color: style.color }}>
                           <span className="badge-dot" style={{ background: style.dot }} />
-                          {job.status || "—"}
+                          {job.status ? statusLabel(job.status) : "—"}
                         </span>
                       </td>
                       <td className="meta-cell">{job.jobCategory || <span className="na">—</span>}</td>

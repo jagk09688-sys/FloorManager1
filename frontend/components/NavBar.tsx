@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import GlobalSearch from "./GlobalSearch";
 
 const NAV_LINKS = [
-  { href: "/",          label: "Home"      },
+  { href: "/",          label: "Dashboard" },
   { href: "/jobs",      label: "Jobs"      },
   { href: "/products",  label: "Products"  },
   { href: "/loans",     label: "Loans"     },

@@ -159,7 +159,8 @@ export default function JobDetailPage() {
   const removeItem = (i: number) => { setLineItems(p => p.filter((_, idx) => idx !== i)); setDirty(true); };
   const moveItem = (i: number, dir: -1 | 1) => { const j = i + dir; if (j < 0 || j >= lineItems.length) return; setLineItems(p => { const next = [...p]; [next[i], next[j]] = [next[j], next[i]]; return next; }); setDirty(true); };
   const loadTemplate = (type: "carpet" | "hard") => { setLineItems((type === "carpet" ? CARPET_TEMPLATE : HARD_FLOORING_TEMPLATE).map((li, idx) => ({ ...li, sortOrder: idx }))); setDirty(true); setShowFlooringModal(false); };
-  const applyTargetMargin = (dollarMargin: number) => { if (grossCost <= 0) return; const ratio = (grossCost + dollarMargin) / grossCost; setLineItems(p => p.map(li => { if (li.isHeader || n(li.unitCost) <= 0) return li; return { ...li, unitSell: parseFloat((n(li.unitCost) * ratio).toFixed(2)) }; })); setDirty(true); };
+  // Target margin as % of sell (same as the Cost & Sell page): sell = cost / (1 - pct/100)
+  const applyTargetMargin = (pct: number) => { if (grossCost <= 0 || pct >= 100) return; const ratio = 1 / (1 - pct / 100); setLineItems(p => p.map(li => { if (li.isHeader || n(li.unitCost) <= 0) return li; return { ...li, unitSell: parseFloat((n(li.unitCost) * ratio).toFixed(2)) }; })); setDirty(true); };
 
   const handleSave = async () => {
     if (!jobId) return; setSaving(true);
@@ -722,10 +723,10 @@ export default function JobDetailPage() {
                     ))}
                   </div>
                   <div className="cs-margin-box">
-                    <div><div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, color: "#2563eb", marginBottom: 2 }}>Set Target Margin $</div><div style={{ fontSize: 11, color: "#6b7280" }}>Enter $ margin → Unit Sell prices update proportionally</div></div>
+                    <div><div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: 1, color: "#2563eb", marginBottom: 2 }}>Set Target Margin (%)</div><div style={{ fontSize: 11, color: "#6b7280" }}>Enter a % of sell → Unit Sell prices update proportionally (e.g. 30 = 30% margin)</div></div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
-                      <span style={{ fontSize: 20, fontWeight: 700, color: "#2563eb", fontFamily: "'JetBrains Mono',monospace" }}>$</span>
-                      <input className="cs-margin-input" type="number" value={targetMargin} placeholder={margin.toFixed(2)} onChange={e => setTargetMargin(e.target.value)} onBlur={() => { const v = parseFloat(targetMargin); if (!isNaN(v)) applyTargetMargin(v); }} onKeyDown={e => { if (e.key === "Enter") { const v = parseFloat(targetMargin); if (!isNaN(v)) applyTargetMargin(v); } }} />
+                      <input className="cs-margin-input" type="number" min="0" max="99" value={targetMargin} placeholder={marginPct} onChange={e => setTargetMargin(e.target.value)} onBlur={() => { const v = parseFloat(targetMargin); if (!isNaN(v)) applyTargetMargin(v); }} onKeyDown={e => { if (e.key === "Enter") { const v = parseFloat(targetMargin); if (!isNaN(v)) applyTargetMargin(v); } }} />
+                      <span style={{ fontSize: 20, fontWeight: 700, color: "#2563eb", fontFamily: "'JetBrains Mono',monospace" }}>%</span>
                       <button className="fm-btn btn-primary" onClick={() => { const v = parseFloat(targetMargin); if (!isNaN(v)) applyTargetMargin(v); }}>Apply ✓</button>
                       {targetMargin !== "" && <button className="fm-btn btn-ghost" onClick={() => setTargetMargin("")}>Clear</button>}
                     </div>

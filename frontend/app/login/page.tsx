@@ -28,7 +28,7 @@ export default function LoginPage() {
       }
       localStorage.setItem("fm_token", data.token);
       document.cookie = `fm_token=${data.token}; path=/; max-age=${8 * 60 * 60}; SameSite=Lax`;
-      router.push("/jobs");
+      router.push("/");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(`Network error: ${msg} — API: ${API}`);

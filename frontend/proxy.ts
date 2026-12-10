@@ -10,7 +10,7 @@ export function proxy(request: NextRequest) {
   }
 
   if (token && pathname === "/login") {
-    return NextResponse.redirect(new URL("/jobs", request.url));
+    return NextResponse.redirect(new URL("/", request.url));
   }
 
   return NextResponse.next();

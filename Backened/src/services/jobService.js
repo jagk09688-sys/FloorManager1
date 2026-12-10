@@ -17,32 +17,116 @@ const getAll = async ({ status, customerId } = {}) => {
   });
 };
 
+// Everything the home dashboard needs, in one call.
+const DAY = 24 * 60 * 60 * 1000;
+const QUOTE_FOLLOW_UP_DAYS = 14;   // quote sent, no deposit after this long → follow up
+const MEASURE_TO_QUOTE_DAYS = 3;   // measured, no quote sent after this long → send quote
+
 const getDashboard = async () => {
-  const [total, pending, inProgress, completed] = await Promise.all([
-    prisma.job.count(),
-    prisma.job.count({ where: { status: 'pending' } }),
-    prisma.job.count({ where: { status: 'in_progress' } }),
-    prisma.job.count({ where: { status: 'completed' } }),
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+  const weekAhead    = new Date(startOfToday.getTime() + 8 * DAY - 1);   // today + next 7 days
+
+  const jobSummary = { id: true, title: true, status: true, shop: true, jobRef: true,
+    customer: { select: { id: true, name: true } } };
+
+  const [statusGroups, openJobs, unpaidInvoices, monthPayments, schedule, loansOut, recentJobs] = await Promise.all([
+    prisma.job.groupBy({ by: ['status'], _count: true }),
+    prisma.job.findMany({
+      where: { status: { notIn: ['completed', 'cancelled'] } },
+      select: { ...jobSummary, createdAt: true, finalQuote: true, sellPrice: true,
+        measuredDate: true, quoteSentDate: true, depositDate: true, workOrderDate: true },
+    }),
+    prisma.invoice.findMany({
+      where: { status: { not: 'paid' } },
+      select: { id: true, invoiceNumber: true, dueDate: true, totalAmount: true,
+        payments: { select: { amount: true } }, job: { select: jobSummary } },
+    }),
+    prisma.payment.aggregate({ _sum: { amount: true }, _count: true, where: { paidOn: { gte: startOfMonth } } }),
+    prisma.scheduleEntry.findMany({
+      where: { date: { gte: startOfToday, lte: weekAhead }, status: { not: 'cancelled' } },
+      orderBy: [{ date: 'asc' }, { time: 'asc' }],
+      take: 12,
+      include: { job: { select: { ...jobSummary, siteStreet: true, siteTown: true } } },
+    }),
+    prisma.loanEntry.findMany({
+      where: { returnedDate: null },
+      select: { id: true, loanedTo: true, description: true, dueBack: true, loanedDate: true },
+    }),
+    prisma.job.findMany({
+      take: 6,
+      orderBy: { createdAt: 'desc' },
+      select: { ...jobSummary, createdAt: true, finalQuote: true, sellPrice: true },
+    }),
   ]);
 
-  // Revenue from all jobs with a sellPrice
-  const revenueResult = await prisma.job.aggregate({
-    _sum: { sellPrice: true },
-    where: { status: 'completed' },
-  });
+  const byStatus = Object.fromEntries(statusGroups.map((g) => [g.status, g._count]));
+  const value = (j) => j.finalQuote || j.sellPrice || 0;
+  const daysSince = (d) => Math.floor((startOfToday - new Date(d)) / DAY);
 
-  const recentJobs = await prisma.job.findMany({
-    take: 5,
-    orderBy: { createdAt: 'desc' },
-    include: { customer: true },
-  });
+  // Where each open job sits in the workflow, from its milestone dates
+  const stages = { lead: 0, measured: 0, quoteSent: 0, deposit: 0, workOrder: 0 };
+  for (const j of openJobs) {
+    if (j.workOrderDate)      stages.workOrder++;
+    else if (j.depositDate)   stages.deposit++;
+    else if (j.quoteSentDate) stages.quoteSent++;
+    else if (j.measuredDate)  stages.measured++;
+    else                      stages.lead++;
+  }
+
+  // Money owed on invoices not yet fully paid
+  let owed = 0, overdue = 0, overdueCount = 0;
+  const attention = [];
+  for (const inv of unpaidInvoices) {
+    const balance = inv.totalAmount - inv.payments.reduce((s, p) => s + p.amount, 0);
+    if (balance <= 0.005) continue;
+    owed += balance;
+    if (inv.dueDate && inv.dueDate < startOfToday) {
+      overdue += balance; overdueCount++;
+      attention.push({ kind: 'invoice', days: daysSince(inv.dueDate), amount: balance,
+        label: `Invoice ${inv.invoiceNumber} overdue`, job: inv.job });
+    }
+  }
+
+  for (const j of openJobs) {
+    if (j.quoteSentDate && !j.depositDate && daysSince(j.quoteSentDate) >= QUOTE_FOLLOW_UP_DAYS) {
+      attention.push({ kind: 'quote', days: daysSince(j.quoteSentDate), amount: value(j),
+        label: 'Quote sent, no deposit yet', job: j });
+    } else if (j.measuredDate && !j.quoteSentDate && daysSince(j.measuredDate) >= MEASURE_TO_QUOTE_DAYS) {
+      attention.push({ kind: 'measure', days: daysSince(j.measuredDate), amount: value(j),
+        label: 'Measured, quote not sent', job: j });
+    }
+  }
+
+  for (const l of loansOut) {
+    if (l.dueBack && l.dueBack < startOfToday) {
+      attention.push({ kind: 'loan', days: daysSince(l.dueBack), amount: null,
+        label: `Samples not returned${l.description ? `: ${l.description}` : ''}`, loanedTo: l.loanedTo });
+    }
+  }
+
+  const kindOrder = { invoice: 0, quote: 1, measure: 2, loan: 3 };
+  attention.sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind] || b.days - a.days);
+
+  // Strip internal fields from job summaries in the attention list
+  const slim = (j) => j && { id: j.id, title: j.title, jobRef: j.jobRef, customer: j.customer };
 
   return {
-    total,
-    pending,
-    inProgress,
-    completed,
-    totalRevenue: revenueResult._sum.sellPrice || 0,
+    byStatus,
+    totalJobs: statusGroups.reduce((s, g) => s + g._count, 0),
+    open: { count: openJobs.length, value: openJobs.reduce((s, j) => s + value(j), 0) },
+    stages,
+    completed: byStatus.completed || 0,
+    money: {
+      owed, overdue, overdueCount,
+      receivedThisMonth: monthPayments._sum.amount || 0,
+      paymentsThisMonth: monthPayments._count,
+    },
+    loansOut: loansOut.length,
+    attention: attention.slice(0, 10).map((a) => ({ ...a, job: slim(a.job) })),
+    attentionTotal: attention.length,
+    schedule,
     recentJobs,
   };
 };
