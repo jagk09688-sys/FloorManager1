@@ -1,0 +1,19 @@
+# HTTPS front door for the cloud setup (docker-compose.yml, service "caddy").
+# Caddy gets and renews a free Let's Encrypt certificate for DOMAIN by itself.
+# DOMAIN must already point at this server, with ports 80 and 443 open.
+
+{$DOMAIN} {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Media uploads are up to 20 MB
+	request_body {
+		max_size 25MB
+	}
+
+	reverse_proxy frontend:3000
+}

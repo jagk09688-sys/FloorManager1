@@ -5,7 +5,9 @@
 # this file is committed to git.
 #
 #   docker compose up -d --build
-#   open http://<server>:3000   (or put a reverse proxy with HTTPS in front)
+#   open https://<DOMAIN>       (Caddy gets the HTTPS certificate by itself)
+#
+# Full cloud guide: docs/cloud-hosting.md
 
 services:
 
@@ -43,7 +45,8 @@ services:
       NODE_ENV:       production
       JWT_SECRET:     ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_EXPIRES:    ${JWT_EXPIRES:-8h}
-      CORS_ORIGINS:   ${CORS_ORIGINS:-http://localhost:3000}
+      CORS_ORIGINS:   ${CORS_ORIGINS:-https://${DOMAIN:-localhost}}
+      TRUST_PROXY_HOPS: 2                    # Caddy -> Next.js -> backend
       SMTP_HOST:      ${SMTP_HOST:-smtp.gmail.com}
       SMTP_PORT:      ${SMTP_PORT:-587}
       SMTP_USER:      ${SMTP_USER:-}
@@ -74,9 +77,52 @@ services:
       - backend
     environment:
       NODE_ENV: production
+    # Only reachable from this machine: visitors come in through Caddy (HTTPS).
     ports:
-      - "${APP_PORT:-3000}:3000"
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+
+  # ── Caddy: HTTPS front door ─────────────────────────────────────────────
+  caddy:
+    image: caddy:2-alpine
+    container_name: fm-caddy
+    restart: unless-stopped
+    depends_on:
+      - frontend
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env (e.g. app.example.com.au)}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data                     # HTTPS certificates
+      - caddy_config:/config
+
+  # ── Daily backup of the database and uploaded files ─────────────────────
+  backup:
+    image: postgres:14-alpine
+    container_name: fm-backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST:           db
+      PGUSER:           postgres
+      PGDATABASE:       flooring_junction
+      PGPASSWORD:       ${POSTGRES_PASSWORD}
+      TZ:               ${TZ:-Australia/Melbourne}
+      BACKUP_HOUR:      ${BACKUP_HOUR:-2}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+    entrypoint: ["sh", "/backup.sh"]
+    volumes:
+      - ./docker/backup.sh:/backup.sh:ro
+      - ./backups:/backups                   # "backups" folder next to this file
+      - fm_uploads:/uploads:ro
 
 volumes:
   fm_pgdata:    # database — survives container rebuilds
   fm_uploads:   # uploaded files — survives container rebuilds
+  caddy_data:   # HTTPS certificates
+  caddy_config:

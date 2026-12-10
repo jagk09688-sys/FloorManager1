@@ -30,7 +30,9 @@ const authRoutes            = require('./src/routes/authRoutes');
 // ── App ──────────────────────────────────────────────────────
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1); // requests arrive via the Next.js proxy / a reverse proxy
+// Requests arrive via the Next.js proxy (1 hop), or Caddy + Next.js in the cloud
+// setup (2 hops). Needed so req.ip is the real visitor for login rate limiting.
+app.set('trust proxy', parseInt(process.env.TRUST_PROXY_HOPS, 10) || 1);
 
 // ── Middleware ───────────────────────────────────────────────
 // The browser normally reaches the API through the frontend's /api proxy
