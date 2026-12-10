@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
+import { COMPANY } from "@/lib/documents";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "/api";
 const fmtDate = (s?: string) => { try { return s ? new Date(s).toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : ""; } catch { return s ?? ""; } };
@@ -9,7 +10,7 @@ const today = () => new Date().toLocaleDateString("en-AU", { day: "numeric", mon
 interface LineItem { description: string; qty: number; unitSell: number; isHeader: boolean; type: string; }
 interface ScheduleEntry { id: number; date: string; time?: string; representative: string; details: string; type: string; }
 interface Job {
-  id: number; title: string; status: string; description?: string;
+  id: number; title: string; status: string; description?: string; leadNumber?: string;
   customer?: { name?: string; phone?: string; email?: string; };
   customerName?: string; contactName?: string; contactPhone?: string; contactEmail?: string;
   siteStreet?: string; siteTown?: string; siteState?: string; siteZip?: string;
@@ -20,8 +21,12 @@ interface Job {
 const INP: React.CSSProperties = { width: "100%", padding: "8px 10px", fontSize: 13, border: "1px solid #e8eaed", borderRadius: 7, outline: "none", fontFamily: "Arial, sans-serif" };
 
 // Defined outside the page so typing doesn't remount them and lose focus.
+// Same letterhead colours as the Quote and Tax Invoice (Backened/src/utils/pdf_brand.py)
+const ORANGE = "#E8771E";
+const DARK = "#1f2430";
+
 function Label({ text }: { text: string }) {
-  return <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "1.2px", color: "#9ca3af", marginBottom: 5 }}>{text}</div>;
+  return <div style={{ fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: "1.2px", color: ORANGE, marginBottom: 5 }}>{text}</div>;
 }
 
 function TA({ value, onChange, rows = 4, placeholder = "" }: { value: string; onChange: (v: string) => void; rows?: number; placeholder?: string }) {
@@ -114,17 +119,21 @@ export default function WorkOrderPage() {
 <style>
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:Arial,sans-serif; padding:28px 36px; color:#111; font-size:12.5px; }
-.header { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:3px solid #1e3a8a; padding-bottom:14px; margin-bottom:18px; }
-.co-name { font-size:22px; font-weight:900; color:#1e3a8a; letter-spacing:1px; }
-.co-sub { font-size:10px; color:#555; margin-top:3px; letter-spacing:0.5px; }
-.wo-title { font-size:20px; font-weight:900; color:#1e3a8a; text-align:right; }
-.wo-meta { text-align:right; font-size:11px; color:#444; line-height:1.8; margin-top:4px; }
+.header { display:flex; justify-content:space-between; align-items:flex-start; padding-bottom:14px; border-bottom:2px solid ${ORANGE}; }
+.logo { height:64px; width:auto; }
+.co-detail { font-size:11px; color:#4b5563; line-height:1.7; text-align:right; }
+.co-detail strong { color:${DARK}; }
+.titlebar { display:flex; justify-content:space-between; align-items:flex-start; margin:18px 0 20px; }
+.doc-label { font-size:28px; font-weight:700; color:${DARK}; letter-spacing:0.5px; }
+.doc-meta { display:grid; grid-template-columns:auto auto; gap:3px 18px; font-size:12px; text-align:right; }
+.doc-meta span { color:#6b7280; }
+.doc-meta strong { color:#111827; }
 .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-bottom:14px; }
 .box { border:1px solid #d1d5db; border-radius:5px; padding:10px 14px; }
-.box-label { font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:1.5px; color:#9ca3af; margin-bottom:5px; }
+.box-label { font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:1.5px; color:${ORANGE}; margin-bottom:5px; }
 .box-value { font-size:13px; font-weight:700; color:#111; margin-bottom:2px; }
 .box-detail { font-size:11.5px; color:#555; line-height:1.7; }
-.section-label { font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:1.5px; color:#9ca3af; margin:14px 0 5px; }
+.section-label { font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:1.5px; color:${ORANGE}; margin:14px 0 5px; }
 .scope-box { border:1px solid #d1d5db; border-radius:5px; padding:10px 14px; font-size:12px; line-height:1.75; white-space:pre-wrap; min-height:70px; }
 table { width:100%; border-collapse:collapse; font-size:12px; }
 th { background:#f3f4f6; padding:7px 10px; text-align:left; border-bottom:2px solid #e5e7eb; font-size:10px; text-transform:uppercase; color:#6b7280; font-weight:700; }
@@ -133,13 +142,21 @@ th { background:#f3f4f6; padding:7px 10px; text-align:left; border-bottom:2px so
 @media print { body { padding:16px 24px; } }
 </style></head><body>
 <div class="header">
-  <div>
-    <div class="co-name">FLOORING JUNCTION</div>
-    <div class="co-sub">T/A Carpet World Hallam &nbsp;·&nbsp; 3/2-10 Hallam South Road, HALLAM VIC 3803 &nbsp;·&nbsp; P 03 9796 3255</div>
+  <img src="${window.location.origin}/logo.png" alt="${COMPANY.legal}" class="logo">
+  <div class="co-detail">
+    <strong>${COMPANY.legal}</strong><br>
+    ${COMPANY.trading}<br>
+    ${COMPANY.street}, ${COMPANY.town}<br>
+    P ${COMPANY.phone}<br>
+    ABN ${COMPANY.abn}
   </div>
-  <div>
-    <div class="wo-title">WORK ORDER</div>
-    <div class="wo-meta">${woNumber}<br>Issued: ${today()}</div>
+</div>
+<div class="titlebar">
+  <div class="doc-label">WORK ORDER</div>
+  <div class="doc-meta">
+    <span>Work Order No.</span><strong>${woNumber}</strong>
+    <span>Quote No.</span><strong>${job.leadNumber ?? job.id}</strong>
+    <span>Date</span><strong>${today()}</strong>
   </div>
 </div>
 <div class="grid2">
@@ -180,6 +197,7 @@ ${notes ? `<div class="section-label">Additional Notes</div><div class="scope-bo
   <div class="sig-box">Customer Signature &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Date: __________</div>
   <div class="sig-box">Installer Signature &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; Date: __________</div>
 </div>
+<script>window.onload = function () { window.focus(); window.print(); };<\/script>
 </body></html>`;
   };
 
@@ -189,9 +207,8 @@ ${notes ? `<div class="section-label">Additional Notes</div><div class="scope-bo
     const w = window.open("", "_blank");
     if (!w) return;
     w.document.write(html);
-    w.document.close();
+    w.document.close();   // the page prints itself once the logo has loaded
     w.focus();
-    setTimeout(() => w.print(), 350);
   };
 
 
@@ -221,15 +238,24 @@ ${notes ? `<div class="section-label">Additional Notes</div><div class="scope-bo
       <div style={{ background: "#fff", border: "1px solid #d1d5db", padding: "32px 40px", boxShadow: "0 2px 8px rgba(0,0,0,0.07)" }}>
 
         {/* Header */}
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", borderBottom: "3px solid #1e3a8a", paddingBottom: 14, marginBottom: 20 }}>
-          <div>
-            <div style={{ fontSize: 22, fontWeight: 900, color: "#1e3a8a", letterSpacing: 1 }}>FLOORING JUNCTION</div>
-            <div style={{ fontSize: 10, color: "#6b7280", marginTop: 3, letterSpacing: 0.5 }}>T/A Carpet World Hallam &nbsp;·&nbsp; 3/2-10 Hallam South Road, HALLAM VIC 3803 &nbsp;·&nbsp; P 03 9796 3255</div>
+        {/* Letterhead — same as the Quote */}
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", paddingBottom: 14, borderBottom: `2px solid ${ORANGE}` }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt={COMPANY.legal} style={{ height: 64, width: "auto" }} />
+          <div style={{ fontSize: 11, color: "#4b5563", lineHeight: 1.7, textAlign: "right" }}>
+            <strong style={{ color: DARK }}>{COMPANY.legal}</strong><br />
+            {COMPANY.trading}<br />
+            {COMPANY.street}, {COMPANY.town}<br />
+            P {COMPANY.phone}<br />
+            ABN {COMPANY.abn}
           </div>
-          <div style={{ textAlign: "right" }}>
-            <div style={{ fontSize: 20, fontWeight: 900, color: "#1e3a8a" }}>WORK ORDER</div>
-            <div style={{ fontFamily: "monospace", fontSize: 14, fontWeight: 700, color: "#374151", marginTop: 3 }}>{woNumber}</div>
-            <div style={{ fontSize: 11, color: "#6b7280", marginTop: 2 }}>Issued: {today()}</div>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", margin: "18px 0 20px" }}>
+          <div style={{ fontSize: 28, fontWeight: 700, color: DARK, letterSpacing: 0.5 }}>WORK ORDER</div>
+          <div style={{ display: "grid", gridTemplateColumns: "auto auto", gap: "3px 18px", fontSize: 12, textAlign: "right" }}>
+            <span style={{ color: "#6b7280" }}>Work Order No.</span><strong style={{ color: "#111827" }}>{woNumber}</strong>
+            <span style={{ color: "#6b7280" }}>Quote No.</span><strong style={{ color: "#111827" }}>{job.leadNumber ?? job.id}</strong>
+            <span style={{ color: "#6b7280" }}>Date</span><strong style={{ color: "#111827" }}>{today()}</strong>
           </div>
         </div>
 
