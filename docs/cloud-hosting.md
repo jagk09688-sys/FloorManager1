@@ -8,13 +8,26 @@ Staff open it at `https://your-domain` from anywhere.
 
 - A small Linux server: **Ubuntu 24.04, 2 GB RAM, 1 CPU**, in a **Sydney** region
   (DigitalOcean, Vultr, Linode, AWS Lightsail, ...).
-- A domain or sub-domain for the app, e.g. `app.example.com.au`.
+- A web address for the app: either a **free DuckDNS name** such as
+  `carpetworldhallam.duckdns.org` (step 1), or your own domain, e.g. `app.example.com.au`.
 - About an hour the first time.
 
-## 1. Point the domain at the server
+## 1. Give the server a web address
 
-At your domain provider add an **A record**: name `app` (or whatever you chose) →
-the server's IP address. Wait until `ping app.example.com.au` shows that IP.
+**Free, with DuckDNS (no domain needed):**
+
+1. Go to <https://www.duckdns.org> and sign in (Google, GitHub, ...).
+2. Under **domains**, type a name, e.g. `carpetworldhallam`, and click **add domain**.
+3. In the **current ip** box next to it, type the server's IP address and click **update ip**.
+4. Your address is now `carpetworldhallam.duckdns.org`: use it as `DOMAIN` in step 4.
+
+Cloud servers keep the same IP, so this is a one-off. Moving to your own domain
+later: point it at the server, change `DOMAIN` in `.env`, run `docker compose up -d`.
+
+**Or, with your own domain:** at your domain provider add an **A record**: name `app`
+(or whatever you chose) → the server's IP address.
+
+Either way, wait until `ping <your address>` shows the server's IP.
 
 Make sure the server's firewall allows ports **22** (SSH), **80** and **443**.
 
@@ -47,7 +60,7 @@ Fill in:
 
 | Setting | What to put |
 |---|---|
-| `DOMAIN` | `app.example.com.au` (no https://) |
+| `DOMAIN` | `carpetworldhallam.duckdns.org` or `app.example.com.au` (no https://) |
 | `POSTGRES_PASSWORD` | a long random password: `openssl rand -base64 24` |
 | `JWT_SECRET` | a long random value: `openssl rand -base64 48` |
 | `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_TO` | Gmail address and its App Password, for emailing quotes/invoices |
