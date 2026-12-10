@@ -97,7 +97,7 @@ export default function QuotePage() {
 
   const showToast = useCallback((msg: string, ok: boolean) => {
     setToast({ msg, ok });
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), ok ? 3000 : 10000);   // errors stay long enough to read
   }, []);
 
 
@@ -664,7 +664,7 @@ export default function QuotePage() {
         .inp { font-family:'DM Sans',sans-serif;font-size:13.5px;color:#111827;border:1.5px solid #e5e7eb;border-radius:7px;padding:9px 12px;outline:none;width:100%; }
         .inp:focus { border-color:#1a56db; }
         textarea.inp { resize:vertical; }
-        .toast { position:fixed;bottom:24px;right:24px;z-index:9999;padding:10px 18px;border-radius:8px;font-size:13px;font-weight:600;font-family:'DM Sans',sans-serif;color:#fff; }
+        .toast { position:fixed;bottom:24px;right:24px;z-index:9999;max-width:520px;line-height:1.45;padding:10px 18px;border-radius:8px;font-size:13px;font-weight:600;font-family:'DM Sans',sans-serif;color:#fff; }
         .toast-ok { background:#15803d; }
         .toast-err { background:#b91c1c; }
       `}</style>

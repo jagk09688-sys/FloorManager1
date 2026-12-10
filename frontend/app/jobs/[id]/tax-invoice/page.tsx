@@ -81,7 +81,7 @@ export default function TaxInvoicePage() {
   const [emailBody, setEmailBody] = useState("");
 
   const showToast = (msg: string, ok: boolean) => {
-    setToast({ msg, ok }); setTimeout(() => setToast(null), 3500);
+    setToast({ msg, ok }); setTimeout(() => setToast(null), ok ? 3500 : 10000);   // errors stay long enough to read
   };
 
   useEffect(() => {
@@ -186,7 +186,7 @@ export default function TaxInvoicePage() {
 
   return (
     <div style={{ fontFamily: "'DM Sans',sans-serif", maxWidth: 880, margin: "0 auto", padding: "20px 24px" }}>
-      {toast && <div style={{ position: "fixed", bottom: 20, right: 20, zIndex: 9999, padding: "10px 18px", borderRadius: 8, fontSize: 13, fontWeight: 600, color: "#fff", background: toast.ok ? "#16a34a" : "#dc2626" }}>{toast.ok ? "✓" : "✕"} {toast.msg}</div>}
+      {toast && <div style={{ position: "fixed", bottom: 20, right: 20, zIndex: 9999, maxWidth: 520, lineHeight: 1.45, padding: "10px 18px", borderRadius: 8, fontSize: 13, fontWeight: 600, color: "#fff", background: toast.ok ? "#16a34a" : "#dc2626" }}>{toast.ok ? "✓" : "✕"} {toast.msg}</div>}
 
       {/* Email Modal */}
       {emailModal && (

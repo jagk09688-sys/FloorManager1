@@ -50,14 +50,42 @@ function generatePDF(scriptName, data) {
   });
 }
 
+// Turn mail-server errors into something staff can act on.
+function emailError(err) {
+  const raw = `${err.code || ''} ${err.responseCode || ''} ${err.response || err.message || ''}`;
+  let msg;
+  if (err.code === 'EAUTH' || /\b535\b|Username and Password not accepted|BadCredentials/i.test(raw)) {
+    msg = 'Email login failed: the mail server did not accept SMTP_USER / SMTP_PASS in Backened\\.env. '
+        + 'For Gmail, SMTP_PASS must be a 16-letter App Password (Google Account → Security → App passwords), not the normal password.';
+  } else if (['ESOCKET', 'ETIMEDOUT', 'ECONNECTION', 'ECONNREFUSED', 'EDNS', 'ENOTFOUND'].includes(err.code)) {
+    msg = 'Could not reach the email server. Check the internet connection, or SMTP_HOST / SMTP_PORT in Backened\\.env.';
+  } else if (err.code === 'EENVELOPE' || /\b55[0-3]\b/.test(raw)) {
+    msg = `The email address was refused: ${err.response || err.message}`;
+  } else {
+    msg = `Email could not be sent: ${err.message}`;
+  }
+  const e = new Error(msg);
+  e.status = 502;
+  return e;
+}
+
 async function sendDocument({ to, subject, text, filename, pdfPath }) {
   try {
+    if (!process.env.SMTP_USER || !process.env.SMTP_PASS) {
+      const e = new Error('Email is not set up yet: add SMTP_USER and SMTP_PASS (a Gmail App Password) to Backened\\.env, then restart the app.');
+      e.status = 503;
+      throw e;
+    }
     await transporter.sendMail({
       from: process.env.SMTP_FROM || process.env.SMTP_USER,
       replyTo: process.env.SMTP_REPLY_TO || undefined,
       to, subject, text,
       attachments: [{ filename, path: pdfPath }],
     });
+  } catch (err) {
+    if (err.status) throw err;
+    console.error('Email send failed:', err.code || '', err.response || err.message);
+    throw emailError(err);
   } finally {
     fs.unlink(pdfPath, () => {});
   }
