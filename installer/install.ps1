@@ -137,8 +137,8 @@ if ($newInstall) {
   $adminEmail = Read-Host "Admin email (Enter for admin@flooringjunction.com.au)"
   if (-not $adminEmail) { $adminEmail = 'admin@flooringjunction.com.au' }
   do {
-    $adminPass = Read-Secret "Admin password (at least 8 characters)"
-  } while ($adminPass.Length -lt 8)
+    $adminPass = Read-Secret "Admin password (at least 10 characters)"
+  } while ($adminPass.Length -lt 10)
   $env:ADMIN_EMAIL = $adminEmail; $env:ADMIN_PASSWORD = $adminPass
   Run node @('scripts/seedAdmin.js')
   Remove-Item Env:ADMIN_PASSWORD

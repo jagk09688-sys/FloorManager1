@@ -23,9 +23,11 @@ module.exports = {
     {
       name: "fm-frontend",
       cwd: "./frontend",
-      script: "node_modules/.bin/next",
+      // Run Next's JS entry with node: node_modules/.bin/next is a shell
+      // script that Windows cannot start directly.
+      script: "node_modules/next/dist/bin/next",
       args: "start -p 3000",
-      interpreter: "none",
+      interpreter: "node",
       // API calls go to /api on this server and are forwarded to the backend
       // (BACKEND_URL, default http://localhost:5001, is fixed at `next build`).
       // Backend settings (DATABASE_URL, JWT_SECRET, SMTP_*) live in Backened/.env.
