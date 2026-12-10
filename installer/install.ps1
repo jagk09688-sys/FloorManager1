@@ -95,7 +95,7 @@ if ($newInstall) {
   }
 
   Write-Host ""
-  Write-Host "Email for sending quotes/invoices (Gmail with an App Password). Leave blank to set up later." -ForegroundColor Yellow
+  Write-Host "Email for sending quotes/invoices (Gmail with an App Password). Leave blank to set up later with SETUP-EMAIL.bat." -ForegroundColor Yellow
   $smtpUser = Read-Host "Sender email"
   $smtpPass = if ($smtpUser) { Read-Secret "App Password for $smtpUser" } else { '' }
 
@@ -200,4 +200,7 @@ if ($ip) {
 Write-Host "   Other PCs:  http://${ip}:$Port"          -ForegroundColor Green
 if (-not $isAdmin) { Write-Host "   (for other PCs, run INSTALL.bat once as Administrator to open the firewall)" -ForegroundColor Yellow }
 }
+Write-Host ""
+Write-Host "   Forgot a password?   RESET-PASSWORD.bat"   -ForegroundColor Green
+Write-Host "   Set up / test email: SETUP-EMAIL.bat"      -ForegroundColor Green
 Write-Host "========================================" -ForegroundColor Green
